@@ -11,6 +11,7 @@ import copy
 import datetime
 import hashlib
 import json
+import math
 import re
 from typing import Any, Final
 
@@ -42,8 +43,11 @@ ATHLETE_CONSTANTS: Final[dict[str, Any]] = {
         "school": "08:00-12:40 every day",
         "training_windows": "before 07:45, or from 13:00",
     },
+    # Which leg is weakest depends on the event (a run-only race has no swim), so
+    # it is not a constant: see `weakest_discipline()`. The run used to be flagged
+    # here while the coach prompt called the swim the weakest leg, and the coach
+    # was steered away from the sessions the athlete was actually skipping.
     "run_constraints": {
-        "weakest_discipline": True,
         "limiter": None,
         "load_rule": "Progress run volume ~10%/week with a real long run; no step changes",
     },
@@ -423,8 +427,40 @@ def legacy_event_profile_override() -> dict[str, Any] | None:
     return _legacy_to_record(EVENT_PROFILE)
 
 
+def weakest_discipline(event: dict[str, Any] | None = None) -> str | None:
+    """The leg to protect first for the active event, or None when it has one leg.
+
+    The athlete swims without a competitive background, so in any event with a
+    swim leg the swim is the weakest discipline and swim frequency is protected.
+    This is the single statement the prompt, the per-turn context and the nudges
+    all read.
+    """
+    profile = event if isinstance(event, dict) else event_context()
+    distances = profile.get("disciplines_and_distances") or profile.get("distances") or {}
+    if not isinstance(distances, dict):
+        return None
+    try:
+        swim = float(distances.get("swim_km") or 0)
+    except (TypeError, ValueError):
+        swim = 0.0
+    return "swim" if swim > 0 else None
+
+
 def athlete_context() -> dict[str, Any]:
-    return copy.deepcopy(ATHLETE_CONSTANTS)
+    context = copy.deepcopy(ATHLETE_CONSTANTS)
+    try:
+        weakest = weakest_discipline()
+    except Exception:  # noqa: BLE001 - an unreadable profile must not break the context
+        weakest = None
+    if weakest:
+        context["weakest_discipline"] = weakest
+        if weakest == "swim":
+            context["swim_constraints"] = {
+                "weakest_discipline": True,
+                "rule": ("Frequency is the stimulus. Protect every planned swim and rebook "
+                         "a missed one inside the same week."),
+            }
+    return context
 
 
 def rules_context() -> dict[str, list[str]]:
@@ -488,6 +524,85 @@ def _public_goal(goal: Any) -> dict[str, Any] | None:
     return out or None
 
 
+def _split_minutes(value: Any) -> float | None:
+    """A goal split such as "0:37", "2:36" or "1:39:30" as minutes."""
+    parts = str(value or "").strip().split(":")
+    if len(parts) not in (2, 3) or not all(part.strip().isdigit() for part in parts):
+        return None
+    numbers = [int(part) for part in parts]
+    minutes = numbers[0] * 60 + numbers[1] + (numbers[2] / 60.0 if len(numbers) == 3 else 0.0)
+    return minutes if minutes > 0 else None
+
+
+def _clock(seconds: float) -> str:
+    """Seconds as M:SS, rounded down so the pace shown always makes the split."""
+    whole = int(math.floor(seconds + 1e-9))
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def _clock_seconds(value: Any) -> float | None:
+    """"4:41" or "1:57/100m" as seconds, or None."""
+    match = re.match(r"\s*(\d{1,2}):([0-5]\d)", str(value or ""))
+    return int(match.group(1)) * 60 + int(match.group(2)) if match else None
+
+
+def _required_pace(seconds: float, stated: Any) -> str:
+    """The pace a split needs. The athlete's own stated target wins when it is the
+    same pace to within rounding, so the coach never quotes two numbers a second apart."""
+    stated_seconds = _clock_seconds(stated)
+    if stated_seconds is not None and abs(stated_seconds - seconds) <= 2.0:
+        return _clock(stated_seconds)
+    return _clock(seconds)
+
+
+def goal_requirements(event: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """What each leg of the athlete's own goal split requires, as arithmetic.
+
+    Nothing here is estimated: a leg appears only when the profile holds both its
+    split and its distance, and the pace is that split divided by that distance.
+    Returns None when the goal has no per-leg split.
+    """
+    profile = event if isinstance(event, dict) else event_context()
+    goal = profile.get("goal")
+    split = goal.get("split") if isinstance(goal, dict) else None
+    distances = profile.get("disciplines_and_distances") or profile.get("distances") or {}
+    if not isinstance(split, dict) or not isinstance(distances, dict):
+        return None
+    stated = profile.get("pacing_targets") if isinstance(profile.get("pacing_targets"), dict) else {}
+    legs: dict[str, Any] = {}
+    for leg in ("swim", "bike", "run"):
+        minutes = _split_minutes(split.get(leg))
+        try:
+            km = float(distances.get(f"{leg}_km") or 0)
+        except (TypeError, ValueError):
+            km = 0.0
+        if minutes is None or km <= 0:
+            continue
+        row: dict[str, Any] = {"goal_split": str(split.get(leg)), "distance_km": km}
+        if leg == "swim":
+            seconds = minutes * 60.0 / (km * 10.0)
+            row["required_pace_per_100m"] = _required_pace(seconds, stated.get("swim_goal_per_100m"))
+            row["required_sec_per_100m"] = round(seconds, 1)
+            row["arithmetic"] = f"{minutes:g} min / {km * 10:g} x 100 m"
+        elif leg == "bike":
+            row["required_speed_kmh"] = round(km / (minutes / 60.0), 1)
+            row["arithmetic"] = f"{km:g} km / {minutes / 60.0:.2f} h"
+            if stated.get("bike_hr_bpm"):
+                row["stated_hr_bpm"] = stated["bike_hr_bpm"]
+        else:
+            seconds = minutes * 60.0 / km
+            row["required_pace_per_km"] = _required_pace(seconds, stated.get("run_goal_min_per_km"))
+            row["required_sec_per_km"] = round(seconds, 1)
+            row["arithmetic"] = f"{minutes:g} min / {km:g} km"
+        legs[leg] = row
+    if not legs:
+        return None
+    out: dict[str, Any] = {"legs": legs, "provenance": "arithmetic on the self-reported goal split"}
+    if isinstance(goal.get("target"), str) and goal["target"].strip():
+        out["target"] = goal["target"].strip()
+    return out
+
+
 def system_prompt() -> str:
     """Render the immutable contract in a high-priority, cacheable form."""
     groups = []
@@ -496,6 +611,11 @@ def system_prompt() -> str:
     athlete = ATHLETE_CONSTANTS
     event = event_context()
     event_json = json.dumps(event, indent=2, ensure_ascii=False)
+    swim_line = (
+        "\n- Swim: weakest discipline. Frequency is the stimulus: protect every planned swim "
+        "and rebook a missed one inside the same week."
+        if weakest_discipline(event) == "swim" else ""
+    )
     return f"""COACHING CONTRACT
 CURRENT MODE: {str(event.get('mode') or 'UNKNOWN').upper()}. Never infer a mode change from a training question. The runtime can change event profiles only after an explicit goal-changing command and a separate confirmation; an unknown profile leaves this mode unchanged.
 
@@ -504,7 +624,7 @@ ATHLETE CONSTANTS (self-reported; never change during an event switch)
 - Athlete: {athlete['age']}-year-old {athlete['sex']}.
 - GI history: {athlete['gi_history']['event']} on {athlete['gi_history']['date']}; {athlete['gi_history']['constraint']}.
 - Sweat: {athlete['sweat_profile']['description']}, roughly {athlete['sweat_profile']['sweat_rate_l_per_h']:g} L/h.
-- Run: weakest discipline. Build volume ~10%/week with a genuine long run; no step changes to hit a load number.
+- Run: build volume ~10%/week with a genuine long run; no step changes to hit a load number.{swim_line}
 - Bike: prescribe by heart rate, never outdoor watts. The {athlete['bike_prescription']['peloton_ftp_w']} W FTP is Peloton-only.
 - Easy running: give one explicit ceiling, never a range.
 - Fixed conversions: {athlete['fixed_conversions']['table_salt']}; {athlete['fixed_conversions']['granulated_sugar']}; {athlete['fixed_conversions']['maple_syrup']}; carb powder is {athlete['fixed_conversions']['carb_powder']}; each gel is {athlete['fixed_conversions']['gel']}.

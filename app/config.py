@@ -123,6 +123,14 @@ TIMEZONE = _get("TIMEZONE", "America/Vancouver")  # drives local_today()/local_n
 # (cloud hosting). Empty = no auth, which keeps local/Mac use frictionless.
 ACCESS_TOKEN = _get("ACCESS_TOKEN", "")
 
+# First name for the greeting on Today. It is read from the environment so no
+# personal name sits in source; unset means the page greets without one.
+ATHLETE_NAME = _get("ATHLETE_NAME", "").strip()
+
+# On a cold start the server begins refreshing the Home bundle before the page
+# asks for it. Set BOOT_WARM=0 to switch that off (local scripts, debugging).
+BOOT_WARM = _get("BOOT_WARM", "1").strip().lower() not in {"0", "false", "no", "off"}
+
 # --- Web push (proactive nudge notifications) ---------------------------------
 VAPID_PUBLIC_KEY = _get("VAPID_PUBLIC_KEY")   # base64url app-server key (browser)
 VAPID_PRIVATE_KEY = _get("VAPID_PRIVATE_KEY")  # PEM (or base64 of PEM) — server only

@@ -71,9 +71,9 @@ class CalendarBandTests(unittest.TestCase):
 
 
 class ThemeContrastTests(unittest.TestCase):
-    """--ink is the TEXT colour and turns near-white in dark mode. Used as a
-    background it made the coach avatar, thinking orb and module icons white
-    glyphs on a white disc."""
+    """--ink is the TEXT colour: white on the night sky, navy in the light
+    theme. Used as a background it made the coach avatar, thinking orb and
+    module icons white glyphs on a white disc."""
 
     HTML = CalendarBandTests.HTML
 
@@ -81,9 +81,13 @@ class ThemeContrastTests(unittest.TestCase):
         self.assertNotRegex(self.HTML, r"background:var\(--ink\)")
 
     def test_solid_chips_flip_with_the_theme(self) -> None:
-        dark = self.HTML[self.HTML.index(":root.dark{"):]
-        self.assertIn("--chip:", dark)
-        self.assertIn("--chip-ink:", dark)
+        # Dark is the base set and light overrides it: both name the pair.
+        base = self.HTML[self.HTML.index(":root{"):self.HTML.index(":root.light{")]
+        light = self.HTML[self.HTML.index(":root.light{"):self.HTML.index(":root.solid{")]
+        for block in (base, light):
+            self.assertIn("--chip:", block)
+            self.assertIn("--chip-ink:", block)
+        self.assertNotIn(":root.dark", self.HTML)
         for selector in (".coach-avatar",):
             self.assertRegex(
                 self.HTML,
