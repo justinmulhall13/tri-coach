@@ -1107,3 +1107,27 @@ the gut material from Fuel ("i'm fine").
   answers `/api/workout/steps` and `/api/fuel` from the real modules with zones and
   the event patched, and returns `{}` for everything else. Then
   `openDayDetail(session)` in the page.
+
+## Session 2026-12-14 — faster start-up on phone and desktop
+
+The athlete said the app took a long time to open. Measured causes and fixes:
+
+- **Today waited for every Garmin answer.** `loadDashboard` drew nothing until all
+  six core requests (three of them Garmin) were back. Each card now draws when its
+  own answer lands, and the slower extras (rings, insights, PMC, fitness age) start
+  at the same moment rather than after. On launch, `paintDashSnap` draws the last
+  good Today from `localStorage["tcDashSnapV1"]`, only if it was saved the same
+  local day, then fresh answers replace it.
+- **Leaflet was a blocking script in `<head>`** from unpkg, on every launch, for a
+  map only the activity sheet draws. `loadLeaflet()` fetches it the first time a
+  route map is opened; if it fails the sheet shows without a map.
+- **The page shell (~370 KB) went uncompressed with `no-store`.** `GZipMiddleware`
+  (NDJSON Coach stream excluded, it must arrive line by line) brings it to ~106 KB,
+  and `/` now sends `no-cache` + a content ETag and answers 304 when unchanged. It
+  still revalidates on every open, so the Mac app never shows a stale shell.
+- **The plan reconcile ran at import**, before uvicorn could listen. It now runs on
+  the startup thread, before the calendar reconcile.
+- **`fly.toml` uses `auto_stop_machines = 'suspend'`**, so an idle machine resumes
+  from memory instead of booting. Takes effect on the next `fly deploy`.
+
+Tests: `tests/test_startup_speed.py`.

@@ -11,8 +11,6 @@
 <meta name="apple-mobile-web-app-title" content="Training" />
 <meta name="theme-color" id="theme-meta" content="#e6e6e3" />
 <link rel="apple-touch-icon" href="/static/icon.png" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>try{if(localStorage.getItem("glass")==="solid")document.documentElement.classList.add("solid");if(localStorage.getItem("theme")==="dark"){document.documentElement.classList.add("dark");document.getElementById("theme-meta").content="#0c0c0c";}}catch(e){}</script>
 <style>
   /* Monochrome. Ink on paper: hierarchy comes from size, weight and space, never
@@ -2318,33 +2316,72 @@ function renderNudges(d){
   el.querySelectorAll(".nu-x").forEach(b=>b.onclick=()=>{ dismissNudge(b.dataset.id); loadNudges(); });
 }
 
+// Opening the app used to wait for all six Today requests, the Garmin ones
+// included, before drawing anything. Now each card draws as soon as its own
+// answer arrives, and on launch the last good Today from earlier the same day is
+// drawn first from this device, then replaced as fresh answers land.
+const _DASH_SNAP="tcDashSnapV1";
+let _dashBooted=false;
+function saveDashSnap(part){
+  try{
+    const cur=JSON.parse(localStorage.getItem(_DASH_SNAP)||"null");
+    const snap=(cur&&cur.day===localToday())?cur:{day:localToday()};
+    Object.assign(snap,part);
+    localStorage.setItem(_DASH_SNAP,JSON.stringify(snap));
+  }catch(e){ /* storage full or blocked: the next launch just waits for the network */ }
+}
+function paintDashSnap(){
+  let s=null;
+  try{ s=JSON.parse(localStorage.getItem(_DASH_SNAP)||"null"); }catch(e){}
+  if(!s||s.day!==localToday()) return;
+  const ok=x=>x&&!x.error;
+  try{
+    if(ok(s.race)) renderRace(s.race);
+    if(ok(s.race)&&ok(s.plan)) renderRaceCard(s.race, s.plan);
+    if(ok(s.sug)) renderWorkout(s.sug);
+    if(ok(s.plan)) renderPlan(s.plan);
+    if(ok(s.load)){ renderActivities(s.load); }
+    if(ok(s.rd)) _lastReadiness=s.rd;
+    if(ok(s.rings)){ _lastRings=s.rings; renderRings(s.rings); renderReadyCard(s.rings, _lastReadiness); }
+  }catch(e){ /* a stale shape from an older page: fresh data follows */ }
+}
 async function loadDashboard(){
   $("refresh").disabled=true; $("refresh").classList.add("spinning");
+  if(!_dashBooted){ _dashBooted=true; paintDashSnap(); }
+  const keep=(k,v)=>{ if(v&&!v.error) saveDashSnap({[k]:v}); return v; };
   try{
-    const [race, rd, sug, load, planResp, health] = await Promise.all([
-      j("/api/race"), j("/api/readiness"), j("/api/suggestion"),
-      j("/api/load?days=14"), j("/api/plan"), j("/api/health"),
-    ]);
-    const activityChanged=!!(_lastLoad&&load&&load.activity_revision&&_lastLoad.activity_revision
-      && load.activity_revision!==_lastLoad.activity_revision);
-    _lastReadiness=rd;
-    renderRace(race);
-    renderRaceCard(race, planResp);
-    renderWorkout(sug);
-    renderPlan(planResp);
-    renderActivities(load);
-    renderBanners(health);
-    _lastLoad=load;
-    if(activityChanged){
-      _statsLoaded=false;
-      if(_currentView==="stats") loadStats();
-    }
+    const pRace=j("/api/race"), pRd=j("/api/readiness"), pSug=j("/api/suggestion"),
+          pLoad=j("/api/load?days=14"), pPlan=j("/api/plan"), pHealth=j("/api/health");
+    // These each make extra Garmin calls; start them now, alongside the core.
+    const pRings=j("/api/rings"), pIns=j("/api/insights"),
+          pPmc=j("/api/pmc?days=90"), pFit=j("/api/fitness-age");
+    const draws=[
+      pRace.then(race=>{ keep("race",race); renderRace(race); }),
+      pPlan.then(planResp=>{ keep("plan",planResp); renderPlan(planResp); }),
+      Promise.all([pRace,pPlan]).then(([race,planResp])=>renderRaceCard(race, planResp)),
+      pSug.then(sug=>{ keep("sug",sug); renderWorkout(sug); }),
+      pRd.then(rd=>{ keep("rd",rd); _lastReadiness=rd; }),
+      pLoad.then(load=>{
+        keep("load",load);
+        const activityChanged=!!(_lastLoad&&load&&load.activity_revision&&_lastLoad.activity_revision
+          && load.activity_revision!==_lastLoad.activity_revision);
+        renderActivities(load);
+        _lastLoad=load;
+        if(activityChanged){
+          _statsLoaded=false;
+          if(_currentView==="stats") loadStats();
+        }
+      }),
+      pHealth.then(renderBanners),
+    ];
+    pRings.then(rg=>{ keep("rings",rg); _lastRings=rg; renderRings(rg); renderReadyCard(rg, _lastReadiness); }).catch(()=>{});
+    pIns.then(renderInsights).catch(()=>{});
+    pPmc.then(p=>{ _lastTSB=(p&&p.current&&p.current.tsb); renderReadyCard(_lastRings,_lastReadiness); }).catch(()=>{});
+    pFit.then(renderFitnessAge).catch(()=>{});
     loadNudges();
-    // These each make extra Garmin calls — load async so the core paints fast.
-    j("/api/rings").then(rg=>{ _lastRings=rg; renderRings(rg); renderReadyCard(rg, rd); }).catch(()=>{});
-    j("/api/insights").then(renderInsights).catch(()=>{});
-    j("/api/pmc?days=90").then(p=>{ _lastTSB=(p&&p.current&&p.current.tsb); renderReadyCard(_lastRings,_lastReadiness); }).catch(()=>{});
-    j("/api/fitness-age").then(renderFitnessAge).catch(()=>{});
+    // Readiness feeds the ready card, so redraw it once that answer is in.
+    pRd.then(()=>{ if(_lastRings) renderReadyCard(_lastRings,_lastReadiness); }).catch(()=>{});
+    await Promise.all(draws);
   }catch(e){ banner(`<span class="err">Failed to load: ${show(e.message)}</span>`); }
   finally{ $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
 }
@@ -4371,8 +4408,28 @@ async function pushToWatch(){
   finally{ btn.disabled=false; }
 }
 // ---- Activity deep dive ----
-let _map=null;
-function closeActivity(){ $("act-overlay").classList.remove("open"); if(_map){_map.remove();_map=null;} }
+let _map=null, _actOpenId=null;
+function closeActivity(){ _actOpenId=null; $("act-overlay").classList.remove("open"); if(_map){_map.remove();_map=null;} }
+// Leaflet is only needed for an activity's route map, so it loads the first time
+// one is drawn. As a blocking script tag in the page head it held every launch of the app
+// on a third-party download before anything could paint.
+let _leaflet=null;
+function loadLeaflet(){
+  if(window.L&&window.L.map) return Promise.resolve(window.L);
+  if(_leaflet) return _leaflet;
+  const base="https://unpkg.com/leaflet@1.9.4/dist/";
+  _leaflet=new Promise((resolve,reject)=>{
+    const css=document.createElement("link");
+    css.rel="stylesheet"; css.href=base+"leaflet.css";
+    document.head.appendChild(css);
+    const js=document.createElement("script");
+    js.src=base+"leaflet.js"; js.async=true;
+    js.onload=()=>resolve(window.L);
+    js.onerror=()=>{ _leaflet=null; js.remove(); reject(new Error("map library unavailable")); };
+    document.head.appendChild(js);
+  });
+  return _leaflet;
+}
 $("act-close").onclick=closeActivity;
 $("act-overlay").onclick=(e)=>{ if(e.target===$("act-overlay")) closeActivity(); };
 $("pv-close").onclick=closePlanPreview;
@@ -4500,6 +4557,7 @@ document.querySelectorAll(".overlay").forEach(ov=>{
 syncSheetState();
 
 async function openActivity(aid){
+  _actOpenId=aid;
   const ov=$("act-overlay"); ov.classList.add("open");
   $("act-title").textContent="Loading…"; $("act-meta").textContent="";
   $("act-stats").innerHTML=""; $("act-splits").innerHTML="";
@@ -4528,6 +4586,10 @@ async function openActivity(aid){
 
     // route map
     if((d.route||[]).length>1){
+      try{ await loadLeaflet(); }catch(e){ /* no map; the rest of the sheet still shows */ }
+      if(_actOpenId!==aid) return;
+    }
+    if((d.route||[]).length>1 && window.L && window.L.map){
       $("actmap").style.display="block";
       _map=L.map("actmap",{zoomControl:false,attributionControl:false});
       const dark=document.documentElement.classList.contains("dark");

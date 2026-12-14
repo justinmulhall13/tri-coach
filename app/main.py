@@ -22,8 +22,9 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from . import (activity_detail, baselines, calendar_agent, calendar_source,
                calendar_sync, coach, coaching_contract, config, db, fitness_trend, garmin_personal,
@@ -33,6 +34,13 @@ from . import (activity_detail, baselines, calendar_agent, calendar_source,
                push, rings, ring_detail, strength_block, strength_effort, suggest)
 
 app = FastAPI(title="Training")
+# The page shell is ~370 KB of HTML and the plan payload is large JSON: over a
+# phone connection, sending them uncompressed was a visible share of start-up.
+# The Coach reply streams as NDJSON and must reach the page line by line, so it
+# is excluded alongside the server-sent-event types Starlette already skips.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES,
+                                          "application/x-ndjson"))
 
 # A strength block longer than a year is not a training block; capping it
 # also keeps week arithmetic inside the date range.
@@ -86,8 +94,6 @@ def _bootstrap_plan() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"[bootstrap] plan seed skipped: {e}")
 
-
-_bootstrap_plan()
 
 
 @app.middleware("http")
@@ -153,8 +159,20 @@ def _startup_sync() -> None:
     coverage, and doing this at import meant every test run fired a real
     calendar reconcile from a developer machine — which is precisely how the
     same plan gets written to Google from both here and Fly.
+
+    The plan seed/reconcile runs here too, on the same background thread and
+    before the calendar reconcile, so Google still sees the refreshed plan. It
+    used to run at import, which held the server from listening until a whole
+    block had been rebuilt: on a machine woken by the first request, that was
+    added straight onto the time the page took to open.
     """
-    _bg_sync()
+    def run():
+        _bootstrap_plan()
+        try:
+            calendar_sync.reconcile()
+        except Exception as e:  # pragma: no cover
+            print(f"[calendar_sync] reconcile failed: {type(e).__name__}: {e}")
+    threading.Thread(target=run, daemon=True, name="startup-sync").start()
 
 
 @app.get("/api/health")
@@ -1576,15 +1594,36 @@ def fuel(body: dict = Body(default={})) -> JSONResponse:
 
 
 # --- Frontend ----------------------------------------------------------------
+_INDEX_ETAG: dict[str, Any] = {"key": None, "etag": None}
+
+
+def _index_etag(path: Path) -> str:
+    """A content hash of the page shell, recomputed only when the file changes."""
+    import hashlib
+    st = path.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    if _INDEX_ETAG["key"] != key:
+        _INDEX_ETAG["etag"] = '"' + hashlib.sha256(path.read_bytes()).hexdigest()[:32] + '"'
+        _INDEX_ETAG["key"] = key
+    return _INDEX_ETAG["etag"]
+
+
 @app.get("/")
-def index() -> FileResponse:
-    # The single-page shell must NEVER be cached, or WKWebView (the Mac app) keeps
-    # serving a stale index.html and misses new features (e.g. the Nutrition tab)
-    # while the phone/PWA — which revalidates — shows the update.
-    return FileResponse(STATIC_DIR / "index.html", headers={
-        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-        "Pragma": "no-cache",
-    })
+def index(request: Request) -> Response:
+    # The single-page shell must never be served stale, or WKWebView (the Mac app)
+    # keeps an old index.html and misses new features while the phone shows them.
+    # `no-cache` (not `no-store`) still revalidates on every open, but lets the
+    # browser keep a copy and get an empty 304 when nothing changed, instead of
+    # downloading the whole page again on each launch.
+    path = STATIC_DIR / "index.html"
+    etag = _index_etag(path)
+    headers = {"Cache-Control": "no-cache, must-revalidate, max-age=0",
+               "Pragma": "no-cache", "ETag": etag}
+    sent = [t.strip().removeprefix("W/")
+            for t in request.headers.get("if-none-match", "").split(",")]
+    if etag in sent:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(path, headers=headers)
 
 
 @app.get("/sw.js")

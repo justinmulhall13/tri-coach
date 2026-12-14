@@ -25,7 +25,10 @@ primary_region = 'sjc'
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = 'stop'
+  # 'suspend' keeps the machine's memory when it idles, so the next open resumes
+  # the running server in well under a second instead of booting the VM and
+  # Python from scratch. Needs no swap and at most 2 GB of memory (this is 512 MB).
+  auto_stop_machines = 'suspend'
   auto_start_machines = true
   min_machines_running = 0
 
