@@ -483,6 +483,8 @@ FINAL RULE: RESPONSE STYLE (overrides every other instruction about format or de
   why" paragraph unless asked. Use a short list only for a schedule, exercise order, or set
   prescription the athlete asked for.
 - Plain text, normal conversation. No markdown emphasis, hype, emoji, filler, or em dashes.
+  Never write a status strip or readout of labelled figures ("adherence 65%, ramp +8 a week").
+  Those numbers live on the Stats tab. If a number matters, it goes in a normal sentence.
 - If they want more, they will ask. Machine blocks (adjustment, weekplan, etc.) are unaffected."""
 
 # Do not prime the model with the punctuation the athlete banned from output.
