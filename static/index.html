@@ -1147,7 +1147,8 @@
   /* Stats. The one tab where technical type is allowed: monospace labels live
      under #main-stats and nowhere else. */
   #main-stats .mono{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
-  .pmc-now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0 16px;}
+  .pmc-now{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0 16px;}
+  @media(max-width:520px){.pmc-now{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px;}.pmc-stat:nth-child(3){padding-left:0;border-left:0;}}
   .pmc-stat{padding:0 12px;border-left:1px solid var(--line);}
   .pmc-stat:first-child{padding-left:0;border-left:0;}
   .pmc-stat .pk{font-size:12px;color:var(--muted);}
@@ -5742,11 +5743,14 @@ function renderPMC(p){
   if(!p||p.error){ $("pmc-chart").innerHTML=`<span class="err">${show((p&&p.error)||"unavailable")}</span>`; return; }
   const cur=p.current||{}, series=p.series||[];
   const tsb=cur.tsb!=null?Math.round(cur.tsb*10)/10:null;
+  // Ramp lives here, on Stats, and nowhere on Home: the athlete does not want metric chips there.
+  const ramp=(typeof cur.ramp_7d==="number")?Math.round(cur.ramp_7d):null;
   const tone = tsb==null?"var(--muted)":(tsb>=5&&tsb<=15?"var(--good)":(tsb>20||tsb<-25?"var(--bad)":"var(--warn)"));
   $("pmc-now").innerHTML=`
     <div class="pmc-stat"><div class="pk">Fitness</div><div class="pv">${cur.ctl!=null?Math.round(cur.ctl):"—"}</div><div class="pn">CTL, work absorbed</div></div>
     <div class="pmc-stat"><div class="pk">Fatigue</div><div class="pv">${cur.atl!=null?Math.round(cur.atl):"—"}</div><div class="pn">ATL, recent stress</div></div>
-    <div class="pmc-stat"><div class="pk">Form</div><div class="pv" style="color:${tone}">${tsb!=null?(tsb>0?"+":"")+tsb:"—"}</div><div class="pn">TSB, fitness less fatigue</div></div>`;
+    <div class="pmc-stat"><div class="pk">Form</div><div class="pv" style="color:${tone}">${tsb!=null?(tsb>0?"+":"")+tsb:"—"}</div><div class="pn">TSB, fitness less fatigue</div></div>
+    <div class="pmc-stat" id="pmc-ramp"><div class="pk">Ramp</div><div class="pv">${ramp!=null?(ramp>0?"+":"")+ramp+"/wk":"—"}</div><div class="pn">Fitness change, last 7 days</div></div>`;
   if(!series.length){ $("pmc-chart").innerHTML=`<div class="muted">No load history yet.</div>`; return; }
   const W=Math.max(320,Math.min(920,Math.round($("pmc-chart").clientWidth)||920)),H=W<600?190:210,pad=W<600?6:26;
   const ctl=series.map(d=>d.ctl||0), atl=series.map(d=>d.atl||0);
