@@ -37,7 +37,7 @@ class ServerStartTests(unittest.TestCase):
         source = (ROOT / "app" / "main.py").read_text()
         start = source.index("def _startup_sync")
         body = source[start:source.index("@app.get", start)]
-        self.assertLess(body.index("_bootstrap_plan()"), body.index("calendar_sync.reconcile()"))
+        self.assertLess(body.index("_bootstrap_plan()"), body.index("_bg_sync()"))
         self.assertIn("threading.Thread", body)
 
 
@@ -70,10 +70,7 @@ class PageDeliveryTests(unittest.TestCase):
     def test_the_coach_stream_is_never_gzipped(self) -> None:
         # A compressed NDJSON stream reaches the page in buffered lumps, not lines.
         from app import main
-        gz = [m for m in main.app.user_middleware if m.cls.__name__ == "GZipMiddleware"]
-        self.assertEqual(len(gz), 1)
-        self.assertIn("application/x-ndjson", gz[0].kwargs["exclude_content_types"])
-        self.assertIn("text/event-stream", gz[0].kwargs["exclude_content_types"])
+        self.assertIn("/api/coach/chat/stream", main.UNCOMPRESSED_PATHS)
 
 
 class PageBootTests(unittest.TestCase):

@@ -163,10 +163,20 @@ class CoachPlanDraftTests(unittest.TestCase):
     def test_fixed_date_schedule_rejects_recovery_activation_language(self) -> None:
         bad = _schedule()
         bad[0] = {**bad[0], "why": "Run once feet normal."}
+        # The week is still refused, but the athlete keeps the answer: nothing
+        # is drafted or written and the reply says the change did not save.
         with patch.object(coach.db, "create_plan_draft") as create:
-            with self.assertRaises(coach.WeekPlanValidationError):
-                coach._finish_chat("Build next week", _TODAY_ISO, _message(bad))
+            result = coach._finish_chat("Build next week", _TODAY_ISO, _message(bad))
         create.assert_not_called()
+        self.assertFalse(result["applied_change"]["ok"])
+        self.assertIsNone(result["plan_draft"])
+        self.assertIsNone(result["proposed_week"])
+        self.assertIn("Fixed schedule ready", result["reply"])
+        self.assertIn("did not save", result["reply"])
+        self.assertNotIn("WeekPlanValidationError", result["reply"])
+        self.assertEqual(db.get_plan_day("2026-08-18"), None)
+        with self.assertRaises(coach.WeekPlanValidationError):
+            coach.validate_weekplan(bad)
         self.assertIn("once feet normal", coach._SYSTEM.lower())
 
     def test_safety_abort_language_remains_valid(self) -> None:

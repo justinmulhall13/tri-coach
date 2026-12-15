@@ -117,8 +117,11 @@ class RenderEscapingTests(unittest.TestCase):
         self.assertIn('<span class="ctitle">${esc(plain(d.title||disc))}</span>', self.html)
 
     def test_the_week_proposal_escapes_title_and_the_sport_class(self) -> None:
-        self.assertIn('<span class="sport-${esc(String(disc))}">${esc(plain(d.title||disc))}</span>',
+        # The class is picked from a fixed list by sportCls(), never built from
+        # the text itself; the title is still escaped at the sink.
+        self.assertIn('<span class="${sportCls(disc)}">${esc(plain(d.title||disc))}</span>',
                       self.html)
+        self.assertNotIn('class="sport-${', self.html)
 
     def test_the_adjustment_card_escapes_its_free_text(self) -> None:
         self.assertIn('${esc(plain(adj.title||adj.discipline||""))}', self.html)

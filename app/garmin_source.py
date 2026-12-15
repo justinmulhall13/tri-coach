@@ -15,12 +15,22 @@ from a printed table instead of read from Garmin, and each says so itself:
 - the VO2max `rating`, `rank`, `group` and `bands` (rating_source "derived"):
   where Garmin's measured VO2max sits in the Cooper Institute bands.
 Rows the athlete logged by hand are tagged self-reported in the same way.
+
+One page load asks for the same Garmin record from several routes at once
+(readiness alone is wanted by four of them). The client is therefore fitted
+with a short-lived shared read cache (`_install_read_cache`): the first caller
+fetches, callers that arrive meanwhile wait for that answer, and nobody asks
+Garmin twice inside the window. Only idempotent reads are shared; writes and
+single-activity reads always go to Garmin.
 """
 from __future__ import annotations
 
 import copy
 import datetime
+import pickle
 import threading
+import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
@@ -32,6 +42,237 @@ _legacy: Any = None
 _legacy_lock = threading.Lock()
 _legacy_failure: dict[str, Any] = {"until": 0.0, "error": ""}
 _LEGACY_RETRY_S = 60
+
+
+# --- Shared read cache ---------------------------------------------------------
+# Seconds an answer is shared for. Today's records move during the day, so they
+# are held briefly; a slow-moving record (VO2max, FTP, predictions) is held
+# longer. A method that is not listed is never cached.
+_READ_TTL_S: dict[str, int] = {
+    "get_activities": 60,
+    "get_training_readiness": 60,
+    "get_training_status": 120,
+    "get_sleep_data": 120,
+    "get_hrv_data": 120,
+    "get_body_battery": 60,
+    "get_rhr_day": 120,
+    "get_all_day_stress": 60,
+    "get_spo2_data": 300,
+    "get_stats": 60,
+    "get_user_summary": 60,
+    "get_respiration_data": 300,
+    "get_max_metrics": 900,
+    "get_cycling_ftp": 900,
+    "get_race_predictions": 900,
+    "get_fitnessage_data": 300,
+}
+# A record for a finished day no longer changes much: yesterday can still take a
+# late sync, anything older is settled.
+_READ_TTL_YESTERDAY_S = 30 * 60
+_READ_TTL_SETTLED_S = 6 * 60 * 60
+# A failed read is remembered this long, so the callers queued behind it get the
+# same failure instead of each waiting out their own timeout.
+_READ_ERROR_TTL_S = 5
+_READ_CACHE_MAX = 512
+_ISO_DATE_LEN = 10
+
+
+class _Slot:
+    __slots__ = ("lock", "mono", "wall", "ttl", "blob", "value", "error")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.mono = self.wall = 0.0
+        self.ttl = 0.0
+        self.blob: bytes | None = None
+        self.value: Any = None
+        self.error: BaseException | None = None
+
+    def fresh(self) -> bool:
+        """Inside its window on both clocks.
+
+        A suspended machine wakes with a monotonic clock that did not move, so
+        the wall clock is checked too: either one out of range means stale.
+        """
+        if self.ttl <= 0:
+            return False
+        mono_age = time.monotonic() - self.mono
+        wall_age = time.time() - self.wall
+        return 0 <= mono_age < self.ttl and 0 <= wall_age < self.ttl
+
+
+class _ReadCache:
+    """Short-lived shared answers to idempotent Garmin reads, one fetch per key."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._slots: dict[Any, _Slot] = {}
+        self.hits = 0
+        self.misses = 0
+
+    def _slot(self, key: Any) -> _Slot:
+        with self._guard:
+            slot = self._slots.get(key)
+            if slot is None:
+                if len(self._slots) >= _READ_CACHE_MAX:
+                    for stale in [k for k, v in self._slots.items() if not v.fresh()]:
+                        del self._slots[stale]
+                    if len(self._slots) >= _READ_CACHE_MAX:
+                        self._slots.clear()
+                slot = self._slots[key] = _Slot()
+            return slot
+
+    def peek(self, key: Any) -> tuple[bool, Any]:
+        """A fresh, successful answer for `key` if one is held. Never fetches."""
+        with self._guard:
+            slot = self._slots.get(key)
+        if slot is None or slot.error is not None or not slot.fresh():
+            return False, None
+        with slot.lock:
+            if slot.error is not None or not slot.fresh():
+                return False, None
+            return True, self._copy(slot)
+
+    @staticmethod
+    def _copy(slot: _Slot) -> Any:
+        # Callers get their own copy, so one of them editing a record in place
+        # cannot change what the next one reads.
+        return pickle.loads(slot.blob) if slot.blob is not None else slot.value
+
+    def fresh_keys(self) -> list[Any]:
+        with self._guard:
+            return [k for k, v in self._slots.items() if v.error is None and v.fresh()]
+
+    def get(self, key: Any, ttl: float, fetch: Callable[[], Any]) -> Any:
+        slot = self._slot(key)
+        with slot.lock:
+            if slot.fresh():
+                self.hits += 1
+                if slot.error is not None:
+                    raise slot.error
+                return self._copy(slot)
+            self.misses += 1
+            try:
+                value = fetch()
+            except Exception as exc:
+                slot.blob, slot.value, slot.error = None, None, exc
+                slot.mono, slot.wall, slot.ttl = time.monotonic(), time.time(), _READ_ERROR_TTL_S
+                raise
+            try:
+                slot.blob, slot.value = pickle.dumps(value, pickle.HIGHEST_PROTOCOL), None
+            except Exception:  # noqa: BLE001 - not copyable; share the object itself
+                slot.blob, slot.value = None, value
+            slot.error = None
+            slot.mono, slot.wall, slot.ttl = time.monotonic(), time.time(), float(ttl)
+            return value
+
+    def clear(self) -> None:
+        with self._guard:
+            self._slots.clear()
+
+
+_READ_CACHES: "weakref.WeakSet[_ReadCache]" = weakref.WeakSet()
+_READ_CACHES_LOCK = threading.Lock()
+
+
+def _read_ttl(name: str, args: tuple[Any, ...]) -> float:
+    """How long this answer may be shared: longer once every date asked for is past."""
+    ttl = float(_READ_TTL_S[name])
+    dates: list[datetime.date] = []
+    for arg in args:
+        if isinstance(arg, str) and len(arg) == _ISO_DATE_LEN:
+            try:
+                dates.append(datetime.date.fromisoformat(arg))
+            except ValueError:
+                continue
+    if not dates:
+        return ttl
+    today = config.local_today()
+    newest = max(dates)
+    if newest < today - datetime.timedelta(days=1):
+        return max(ttl, _READ_TTL_SETTLED_S)
+    if newest < today:
+        return max(ttl, _READ_TTL_YESTERDAY_S)
+    return ttl
+
+
+def _memoised_read(name: str, original: Callable[..., Any], cache: _ReadCache) -> Callable[..., Any]:
+    def read(*args: Any, **kwargs: Any) -> Any:
+        try:
+            key = (name, args, tuple(sorted(kwargs.items())))
+            hash(key)
+        except TypeError:
+            return original(*args, **kwargs)
+        if name == "get_activities" and not kwargs:
+            # A shorter newest-first page is the front of a longer one already held.
+            start = args[0] if args else 0
+            limit = args[1] if len(args) > 1 else 20
+            if start == 0 and len(args) <= 2 and isinstance(limit, int):
+                for held in cache.fresh_keys():
+                    if (isinstance(held, tuple) and held[0] == name and not held[2]
+                            and len(held[1]) == 2 and held[1][0] == 0
+                            and isinstance(held[1][1], int) and held[1][1] >= limit):
+                        found, rows = cache.peek(held)
+                        if found and isinstance(rows, list):
+                            cache.hits += 1
+                            return rows[:limit]
+        return cache.get(key, _read_ttl(name, args), lambda: original(*args, **kwargs))
+    read.__name__ = name
+    read.__wrapped__ = original  # type: ignore[attr-defined]
+    return read
+
+
+def _install_read_cache(client: Any) -> Any:
+    """Fit `client` with the shared read cache and return it.
+
+    Only methods the client's own class defines are wrapped. The hybrid's
+    pass-through reads are therefore wrapped on the `garminconnect` client they
+    resolve to, and a stand-in object (a test double, a sentinel) is left alone.
+    """
+    if client is None or getattr(client, "_tc_read_cache", None) is not None:
+        return client
+    cache = _ReadCache()
+    wrapped = 0
+    for name in _READ_TTL_S:
+        if not callable(getattr(type(client), name, None)):
+            continue
+        try:
+            setattr(client, name, _memoised_read(name, getattr(client, name), cache))
+            wrapped += 1
+        except Exception:  # noqa: BLE001 - a client that refuses attributes stays uncached
+            continue
+    if wrapped:
+        try:
+            client._tc_read_cache = cache
+        except Exception:  # noqa: BLE001
+            pass
+        with _READ_CACHES_LOCK:
+            _READ_CACHES.add(cache)
+    return client
+
+
+def invalidate_read_caches() -> None:
+    """Forget every shared Garmin answer, so the next read goes to Garmin.
+
+    For an explicit refresh (the athlete pulled to refresh) and for a machine
+    that has just been resumed. Ordinary reads should let the windows run.
+    """
+    with _READ_CACHES_LOCK:
+        caches = list(_READ_CACHES)
+    for cache in caches:
+        cache.clear()
+    _FITNESS_AGE_CACHE.update({"val": None, "ts": 0.0})
+    _WEIGHT_CACHE.update({"val": None, "ts": 0.0})
+    with _HISTORY_LOCK:
+        _HISTORY.update({"client": None, "head": None, "rows": [], "reach": None,
+                         "exhausted": False, "mono": 0.0, "wall": 0.0})
+
+
+def read_cache_stats() -> dict[str, int]:
+    """Hits and misses since start, for `/api/health`."""
+    with _READ_CACHES_LOCK:
+        caches = list(_READ_CACHES)
+    return {"hits": sum(c.hits for c in caches), "misses": sum(c.misses for c in caches)}
 
 
 def _today() -> str:
@@ -56,7 +297,6 @@ def get_weight_kg() -> dict[str, Any] | None:
     dated entry was available; an aggregate average is intentionally not
     presented as the latest weight.
     """
-    import time
     now = time.time()
     # A fresh cached miss is meaningful too. Without this timestamp check, a
     # missing entry or transient Garmin error would trigger another 365-day scan
@@ -130,12 +370,11 @@ def _legacy_client() -> Any:
     with _legacy_lock:
         if _legacy is not None:
             return _legacy
-        import time
         now = time.monotonic()
         if now < _legacy_failure["until"]:
             raise RuntimeError(_legacy_failure["error"])
         try:
-            _legacy = _login()
+            _legacy = _install_read_cache(_login())
         except Exception as exc:
             _legacy_failure["until"] = now + _LEGACY_RETRY_S
             _legacy_failure["error"] = str(exc) or type(exc).__name__
@@ -157,10 +396,27 @@ def get_client() -> Any:
             return _client
         from . import garmin_personal
         if garmin_personal.enabled():
-            _client = garmin_personal.HybridClient(_legacy_client)
+            _client = _install_read_cache(garmin_personal.HybridClient(_legacy_client))
         else:
-            _client = _login()
+            _client = _install_read_cache(_login())
         return _client
+
+
+def display_name() -> str | None:
+    """A first name to greet the athlete with, or None.
+
+    `ATHLETE_NAME` wins when it is set. Otherwise the name on the Garmin account
+    is used, but only if a `garminconnect` session is already open: a greeting
+    is never worth a login.
+    """
+    configured = (config.ATHLETE_NAME or "").strip()
+    if configured:
+        return configured.split()[0][:40]
+    for candidate in (_legacy, _client):
+        full = getattr(candidate, "__dict__", {}).get("full_name") if candidate is not None else None
+        if isinstance(full, str) and full.strip():
+            return full.split()[0][:40]
+    return None
 
 
 def _safe(fn: Callable[[], Any]) -> Any:
@@ -346,25 +602,15 @@ def get_readiness() -> dict[str, Any]:
         missing.append("current_readiness")
 
     # sleep (last night)
-    dto = (f_sleep.result() or {}).get("dailySleepDTO") or {}
-    secs = dto.get("sleepTimeSeconds")
-    scores = dto.get("sleepScores") or {}
-    overall = scores.get("overall") if isinstance(scores, dict) else None
-    sleep = {
-        "hours": round(secs / 3600, 2) if isinstance(secs, (int, float)) and secs else None,
-        "score": overall.get("value") if isinstance(overall, dict) else None,
-        "deep_h": round((dto.get("deepSleepSeconds") or 0) / 3600, 2) if dto else None,
-        "rem_h": round((dto.get("remSleepSeconds") or 0) / 3600, 2) if dto else None,
-        "date": today,
-    }
+    sleep = _sleep_summary(f_sleep.result(), today)
     if sleep["hours"] is None:
         missing.append("sleep")
 
     # HRV
-    hs = (f_hrv.result() or {}).get("hrvSummary") or {}
-    hrv = {"last_night_ms": hs.get("lastNightAvg"), "weekly_ms": hs.get("weeklyAvg"), "status": hs.get("status")}
+    hrv = _hrv_summary(f_hrv.result())
     if hrv["last_night_ms"] is None:
         missing.append("hrv")
+    hrv["series_7d"] = _safe(lambda: get_hrv_series(7, tonight=hrv["last_night_ms"])["points"])
 
     # body battery
     bb_raw = f_bb.result()
@@ -418,6 +664,228 @@ def get_readiness() -> dict[str, Any]:
         "spo2": spo2,
         "missing": missing,
         "one_line": _readiness_one_line(readiness, sleep, hrv, body_battery),
+    }
+
+
+_SLEEP_STAGE = {0: "deep", 1: "light", 2: "rem", 3: "awake"}
+
+
+def _hours(seconds: Any) -> float | None:
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
+        return None
+    return round(seconds / 3600, 2)
+
+
+def _gmt_to_local(value: Any) -> datetime.datetime | None:
+    """A Garmin GMT stamp (epoch ms, or ISO text with no zone) in the athlete's zone."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return _as_local_datetime(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.astimezone(config.local_now().tzinfo)
+
+
+def _sleep_stages(raw: Any, dto: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The night as ordered stage blocks, when Garmin sends the level timeline."""
+    levels = raw.get("sleepLevels") if isinstance(raw, dict) else None
+    if not isinstance(levels, list):
+        levels = dto.get("sleepLevels")
+    if not isinstance(levels, list):
+        return None
+    blocks: list[dict[str, Any]] = []
+    for level in levels:
+        if not isinstance(level, dict):
+            continue
+        code = level.get("activityLevel")
+        stage = _SLEEP_STAGE.get(int(code)) if isinstance(code, (int, float)) and not isinstance(code, bool) else None
+        start = _gmt_to_local(level.get("startGMT"))
+        end = _gmt_to_local(level.get("endGMT"))
+        if stage is None or start is None or end is None or end <= start:
+            continue
+        blocks.append({
+            "stage": stage,
+            "start": start.isoformat(timespec="seconds"),
+            "end": end.isoformat(timespec="seconds"),
+            "minutes": round((end - start).total_seconds() / 60, 1),
+        })
+    blocks.sort(key=lambda b: b["start"])
+    return blocks or None
+
+
+def _sleep_summary(raw: Any, date: str) -> dict[str, Any]:
+    """One night from Garmin's sleep record. A field Garmin did not send is None.
+
+    `hours`, `score`, `deep_h` and `rem_h` are what this has always returned. The
+    rest is detail for the Sleep screen: `bedtime` and `wake_time` are local ISO
+    stamps, `stages` is the stage timeline, `awakenings` is Garmin's own count.
+    Two values are worked out here from measured ones and say so in
+    `derived`: `efficiency_pct` (time asleep over time in bed) and
+    `pct_of_need` (time asleep over Garmin's sleep need for the night).
+    """
+    dto = (raw.get("dailySleepDTO") or {}) if isinstance(raw, dict) else {}
+    if not isinstance(dto, dict):
+        dto = {}
+    secs = dto.get("sleepTimeSeconds")
+    asleep = secs if isinstance(secs, (int, float)) and not isinstance(secs, bool) and secs > 0 else None
+    scores = dto.get("sleepScores") or {}
+    overall = scores.get("overall") if isinstance(scores, dict) else None
+
+    start = _gmt_to_local(dto.get("sleepStartTimestampGMT"))
+    end = _gmt_to_local(dto.get("sleepEndTimestampGMT"))
+    in_bed_s = (end - start).total_seconds() if start and end and end > start else None
+    stages = _sleep_stages(raw, dto)
+
+    awakenings = dto.get("awakeCount")
+    if isinstance(awakenings, bool) or not isinstance(awakenings, (int, float)):
+        # No count from Garmin: the timeline's awake blocks are the same thing.
+        awakenings = sum(1 for b in stages if b["stage"] == "awake") if stages else None
+    else:
+        awakenings = int(awakenings)
+
+    need = dto.get("sleepNeed") if isinstance(dto.get("sleepNeed"), dict) else {}
+    need_min = need.get("actual") or need.get("baseline")
+    need_min = need_min if isinstance(need_min, (int, float)) and not isinstance(need_min, bool) and need_min > 0 else None
+
+    derived: list[str] = []
+    efficiency = None
+    if asleep and in_bed_s:
+        efficiency = max(0, min(100, round(asleep / in_bed_s * 100)))
+        derived.append("efficiency_pct")
+    pct_of_need = None
+    if asleep and need_min:
+        pct_of_need = round(asleep / 60 / need_min * 100)
+        derived.append("pct_of_need")
+
+    def number(value: Any) -> Any:
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    top = raw if isinstance(raw, dict) else {}
+
+    def either(key: str) -> Any:
+        # garminconnect puts these beside the DTO; the official record is the DTO.
+        value = number(top.get(key))
+        return value if value is not None else number(dto.get(key))
+
+    return {
+        "hours": round(asleep / 3600, 2) if asleep else None,
+        "score": overall.get("value") if isinstance(overall, dict) else None,
+        "deep_h": round((dto.get("deepSleepSeconds") or 0) / 3600, 2) if dto else None,
+        "rem_h": round((dto.get("remSleepSeconds") or 0) / 3600, 2) if dto else None,
+        "date": date,
+        "light_h": _hours(dto.get("lightSleepSeconds")),
+        "awake_h": _hours(dto.get("awakeSleepSeconds")),
+        "bedtime": start.isoformat(timespec="minutes") if start else None,
+        "wake_time": end.isoformat(timespec="minutes") if end else None,
+        "time_in_bed_h": round(in_bed_s / 3600, 2) if in_bed_s else None,
+        "efficiency_pct": efficiency,
+        "awakenings": awakenings,
+        "restless_moments": either("restlessMomentsCount"),
+        "need_h": round(need_min / 60, 2) if need_min else None,
+        "need_baseline_h": (round(need["baseline"] / 60, 2)
+                            if number(need.get("baseline")) else None),
+        "pct_of_need": pct_of_need,
+        "stages": stages,
+        "avg_sleep_stress": number(dto.get("avgSleepStress")),
+        "avg_respiration_brpm": number(dto.get("averageRespirationValue")),
+        "avg_overnight_hrv_ms": either("avgOvernightHrv"),
+        "derived": derived,
+    }
+
+
+def get_sleep_detail(date: str | None = None) -> dict[str, Any]:
+    """The night that ended on `date` (default today), with the stage timeline.
+
+    Same record and same shape as `get_readiness()["sleep"]`; use this when only
+    sleep is wanted, or for another night.
+
+    Garmin's official daily record can come without the stage timeline. When it
+    does, the fuller `garminconnect` record for the same night is read once and
+    used to fill only what is still empty. Nothing already read is replaced.
+    """
+    day = date or _today()
+    c = get_client()
+    out = _sleep_summary(_safe(lambda: c.get_sleep_data(day)), day)
+    if out["stages"] is None and out["hours"] is not None:
+        from . import garmin_personal
+        if isinstance(c, garmin_personal.HybridClient):
+            fuller = _sleep_summary(_safe(lambda: _legacy_client().get_sleep_data(day)), day)
+            if fuller["stages"]:
+                filled = [key for key, value in fuller.items()
+                          if key != "derived" and out.get(key) is None and value is not None]
+                for key in filled:
+                    out[key] = fuller[key]
+                out["derived"] = sorted(set(out["derived"])
+                                        | (set(fuller["derived"]) & set(filled)))
+    out.update({"source": "measured", "provider": "Garmin", "fetched_at": _iso_now()})
+    return out
+
+
+def _hrv_summary(raw: Any) -> dict[str, Any]:
+    """Last night's HRV with Garmin's own balanced range for this athlete."""
+    hs = (raw.get("hrvSummary") or {}) if isinstance(raw, dict) else {}
+    if not isinstance(hs, dict):
+        hs = {}
+    base = hs.get("baseline") if isinstance(hs.get("baseline"), dict) else {}
+    return {
+        "last_night_ms": hs.get("lastNightAvg"),
+        "weekly_ms": hs.get("weeklyAvg"),
+        "status": hs.get("status"),
+        "five_min_high_ms": hs.get("lastNight5MinHigh"),
+        "baseline_low_ms": base.get("balancedLow"),
+        "baseline_high_ms": base.get("balancedUpper"),
+        "feedback": hs.get("feedbackPhrase"),
+    }
+
+
+# Days Garmin has already been asked about and had no overnight HRV for (watch
+# not worn). Asking again every page load would never fill them.
+_HRV_ASKED: dict[str, float] = {}
+_HRV_ASK_AGAIN_S = 6 * 60 * 60
+
+
+def get_hrv_series(days: int = 7, *, fill_gaps: bool = False,
+                   tonight: Any = None) -> dict[str, Any]:
+    """Overnight HRV for the last `days` local days, oldest first, today last.
+
+    Values come from the daily snapshots the app already stores. A day with no
+    stored value is None, never interpolated. With `fill_gaps=True` the missing
+    past days are asked of Garmin once and stored, so the next read has them.
+    `tonight` is last night's value when the caller has just read it.
+    """
+    from . import db
+    days = max(1, min(int(days), 60))
+    today = config.local_today()
+    wanted = [(today - datetime.timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
+    stored = {row["date"]: row.get("hrv_ms") for row in db.get_wellness(days)}
+    values: dict[str, Any] = {d: stored.get(d) for d in wanted}
+    if isinstance(tonight, (int, float)) and not isinstance(tonight, bool):
+        values[wanted[-1]] = tonight
+    if fill_gaps:
+        c = get_client()
+        now = time.time()
+        for d in wanted[:-1]:
+            if values[d] is not None or now - _HRV_ASKED.get(d, 0.0) < _HRV_ASK_AGAIN_S:
+                continue
+            _HRV_ASKED[d] = now
+            raw = _safe(lambda dd=d: c.get_hrv_data(dd))
+            value = _hrv_summary(raw)["last_night_ms"]
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                values[d] = value
+                _safe(lambda dd=d, v=value: db.upsert_wellness(dd, {"hrv_ms": v}))
+    return {
+        "period_days": days,
+        "points": [{"date": d, "hrv_ms": values[d]} for d in wanted],
+        "missing_dates": [d for d in wanted if values[d] is None],
+        "source": "measured", "provider": "Garmin",
     }
 
 
@@ -498,7 +966,6 @@ def get_fitness_age() -> dict[str, Any]:
     failed read and an empty answer both leave a field empty, but only a record
     built from two answers is kept for the full cache time.
     """
-    import time
     from . import coaching_contract, fitness_age
     now = time.time()
     cached = _FITNESS_AGE_CACHE
@@ -841,11 +1308,139 @@ def _latest_garmin_activity(activities: list[dict[str, Any]], fetched_at: str) -
     }
 
 
-def get_recent_load(days: int = 14) -> dict[str, Any]:
-    """Recent activities + weekly volume/load by discipline (ramp check)."""
+class GarminReadError(RuntimeError):
+    """Garmin did not answer a read, and there is no earlier answer to stand in."""
+
+
+# The newest-first page every recent-activity read shares.
+_ACTIVITY_PAGE = 100
+# The last activity list Garmin did answer with, kept for as long as the process
+# lives. A failed pull is not an empty week: it shows this, marked stale.
+_LAST_ACTIVITIES: dict[str, Any] = {"client": None, "rows": None, "fetched_at": None}
+
+
+def _newest_activities(c: Any) -> tuple[list[Any], dict[str, Any] | None]:
+    """The newest activity page, or the last good one with a note saying it is stale.
+
+    Raises `GarminReadError` when Garmin does not answer and nothing was ever
+    read. An empty list is a real answer (no activities) and is returned as one.
+    """
+    try:
+        rows = c.get_activities(0, _ACTIVITY_PAGE)
+    except Exception as exc:
+        held = _LAST_ACTIVITIES
+        if held["client"] is c and held["rows"] is not None:
+            return copy.deepcopy(held["rows"]), {
+                "since": held["fetched_at"],
+                "reason": f"Garmin did not answer ({type(exc).__name__}); showing the last sync",
+            }
+        raise GarminReadError(
+            f"Garmin did not answer the activity list ({type(exc).__name__})") from exc
+    rows = rows if isinstance(rows, list) else []
+    _LAST_ACTIVITIES.update({"client": c, "rows": copy.deepcopy(rows), "fetched_at": _iso_now()})
+    return rows, None
+
+
+# Older pages change only when a new activity pushes everything down one place,
+# so they are kept until the newest page's ends move.
+_HISTORY_PAGE = 300
+_HISTORY_MAX_ROWS = 3000
+_HISTORY_TTL_S = 6 * 60 * 60
+_HISTORY_LOCK = threading.Lock()
+_HISTORY: dict[str, Any] = {"client": None, "head": None, "rows": [], "reach": None,
+                            "exhausted": False, "mono": 0.0, "wall": 0.0}
+
+
+def _activity_day(activity: dict[str, Any]) -> str:
+    return (activity.get("startTimeLocal") or "")[:10]
+
+
+def _older_activities(c: Any, first: list[dict[str, Any]], cutoff: str
+                      ) -> tuple[list[dict[str, Any]], bool]:
+    """Activity rows after the newest page, back to `cutoff`, and whether history ran out."""
+    head = (first[0].get("activityId"), first[-1].get("activityId")) if first else None
+    with _HISTORY_LOCK:
+        held = _HISTORY
+        in_window = (0 <= time.monotonic() - held["mono"] < _HISTORY_TTL_S
+                     and 0 <= time.time() - held["wall"] < _HISTORY_TTL_S)
+        deep_enough = held["exhausted"] or (held["reach"] is not None and held["reach"] < cutoff)
+        if held["client"] is c and held["head"] == head and in_window and deep_enough:
+            return list(held["rows"]), bool(held["exhausted"])
+        rows: list[dict[str, Any]] = []
+        exhausted = False
+        reach: str | None = None
+        start = _ACTIVITY_PAGE
+        while len(rows) < _HISTORY_MAX_ROWS:
+            page = c.get_activities(start, _HISTORY_PAGE)
+            page = [a for a in page if isinstance(a, dict)] if isinstance(page, list) else []
+            rows.extend(page)
+            days = [d for d in (_activity_day(a) for a in page) if d]
+            if days:
+                reach = min(days) if reach is None else min(reach, min(days))
+            if len(page) < _HISTORY_PAGE:
+                exhausted = True
+                break
+            if reach is not None and reach < cutoff:
+                break
+            start += _HISTORY_PAGE
+        held.update({"client": c, "head": head, "rows": rows, "reach": reach,
+                     "exhausted": exhausted, "mono": time.monotonic(), "wall": time.time()})
+        return list(rows), exhausted
+
+
+def activity_history(days: int) -> dict[str, Any]:
+    """Raw Garmin activity rows for the last `days` days, newest first.
+
+    Recent-load reads stop at the newest 100 activities, which is about three
+    months for this athlete. Anything that needs a longer view (the fitness
+    model's warm-up, per-sport trends) reads this instead. The newest page is the
+    one every other read shares; older pages are fetched once and kept until a
+    new activity arrives. Rows are Garmin's own dicts and must be treated as
+    read-only. `complete` is False when the pull stopped before reaching `from`.
+    Raises when Garmin does not answer.
+    """
     c = get_client()
-    fetched_at = _iso_now()
-    raw = _safe(lambda: c.get_activities(0, 100)) or []
+    cutoff = _days_back(days)
+    raw = c.get_activities(0, _ACTIVITY_PAGE)
+    first = [a for a in raw if isinstance(a, dict)] if isinstance(raw, list) else []
+    exhausted = len(first) < _ACTIVITY_PAGE
+    first_days = [d for d in (_activity_day(a) for a in first) if d]
+    older: list[dict[str, Any]] = []
+    if not exhausted and (not first_days or min(first_days) >= cutoff):
+        older, exhausted = _older_activities(c, first, cutoff)
+    rows: list[dict[str, Any]] = []
+    seen: set[Any] = set()
+    fetched_days: list[str] = []
+    for activity in [*first, *older]:
+        day = _activity_day(activity)
+        if day:
+            fetched_days.append(day)
+        key = activity.get("activityId")
+        if key is not None:
+            if key in seen:
+                continue
+            seen.add(key)
+        if day and day >= cutoff:
+            rows.append(activity)
+    oldest = min(fetched_days) if fetched_days else None
+    return {
+        "activities": rows,
+        "from": cutoff,
+        "oldest_fetched": oldest,
+        "complete": bool(exhausted or (oldest is not None and oldest < cutoff)),
+    }
+
+
+def get_recent_load(days: int = 14) -> dict[str, Any]:
+    """Recent activities + weekly volume/load by discipline (ramp check).
+
+    When Garmin does not answer, the last list it did answer with is returned
+    with `stale: true`, so a failed pull never reads as "no activities". With
+    nothing to fall back on this raises `GarminReadError`.
+    """
+    c = get_client()
+    raw, stale = _newest_activities(c)
+    fetched_at = stale["since"] if stale and stale.get("since") else _iso_now()
     cutoff = _days_back(days)
     acts: list[dict[str, Any]] = []
     for a in raw:
@@ -964,7 +1559,7 @@ def get_recent_load(days: int = 14) -> dict[str, Any]:
         b["hours"] = round(b["hours"], 1)
         b["load"] = round(b["load"], 0)
 
-    return {
+    payload = {
         "period_days": days,
         "count": len(acts),
         "by_sport": by_sport,
@@ -974,6 +1569,10 @@ def get_recent_load(days: int = 14) -> dict[str, Any]:
         "activity_revision": _activity_revision(acts),
         "latest_garmin_activity": _latest_garmin_activity(acts, fetched_at),
     }
+    if stale:
+        payload.update({"stale": True, "stale_since": stale.get("since"),
+                        "stale_reason": stale.get("reason")})
+    return payload
 
 
 def _check_metric_after_activity(metric: dict[str, Any], latest: dict[str, Any] | None,

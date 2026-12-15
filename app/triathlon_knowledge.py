@@ -2,8 +2,15 @@
 
 Coach Steve's triathlon reference, the sport counterpart of strength_knowledge.
 Each topic says what the pros do, what the research supports, how it applies to
-this athlete and what not to copy. Reviewed 2026-11 from published studies, race
-fuelling case studies and coach write-ups; the README lists the sources.
+this athlete and what not to copy. Reviewed 2026-12 from published studies,
+consensus statements, race fuelling case studies and coach write-ups. `SOURCES`
+holds the pages read for the 2026-12 review and the README lists them all.
+
+The 2026-12 review added what a human 70.3 coach covers beyond training theory:
+testing and zones, building the block, illness and travel, open water, bike
+set-up, race week, transitions, what to do when the race goes wrong, the
+Victoria course, reading recovery, eating enough, and mental skills. Race
+details carry the year they were written, because courses change.
 
 Two limits are built in. A pro's principle scales to an age-grouper and a pro's
 numbers do not: nothing here is a prescription, and the athlete's own rules in
@@ -23,7 +30,7 @@ import datetime
 import re
 from typing import Any
 
-REVIEWED = "2026-11"
+REVIEWED = "2026-12"
 
 HOW_TO_USE = (
     "Background for your reasoning, not a script. Give him the decision in a sentence. "
@@ -79,6 +86,17 @@ TOPICS: dict[str, dict[str, Any]] = {
             "divided by 2. Retest every six to eight weeks.",
             "A 1.9 km race swim is paced close to CSS, a little slower. Sighting, sitting on "
             "feet and a controlled start are practised, not assumed.",
+            "CSS sets hold the pace on short rests: 20 x 100 on 15 seconds, 10 x 200 on 20, "
+            "5 x 400 on 30, 3 x 600 on 45. Swum faster than CSS it is a different session.",
+            "Common faults and the usual fix. Holding the breath underwater: a steady exhale "
+            "from the moment the face goes in. A hand crossing the centre line on entry: aim "
+            "the middle finger straight down the lane, and kick on the side with fins to feel "
+            "the line. A scissor kick usually follows from that crossover, so the crossover "
+            "is fixed first. Lifting the head to breathe sinks the hips: one goggle stays in "
+            "the water. A bent wrist that slips water: closed-fist swimming, so the forearm "
+            "does the work.",
+            "One fault at a time. A drill is followed at once by easy swimming that keeps "
+            "the new feel.",
         ],
         "research": [
             "Improvement in adult-onset swimmers is slow: months to years, not weeks.",
@@ -88,6 +106,9 @@ TOPICS: dict[str, dict[str, Any]] = {
             "traded for more bike or run.",
             "Never invent his CSS. With no test on record, schedule the 400 and the 200 and "
             "work from the result.",
+            "CSS sets his training paces. His race swim pace stays the goal he chose.",
+            "Pain in the stroke is not a fault to drill through. That goes to "
+            "`physio_reference`.",
         ],
         "do_not": [
             "Long, tired, sloppy swims. They rehearse the stroke he is trying to lose.",
@@ -104,6 +125,10 @@ TOPICS: dict[str, dict[str, Any]] = {
             "with no surges over hills or out of corners.",
             "Age-group race files often show the first hour 5 to 12% harder than the second. "
             "That fade is a pacing mistake, and the run pays for it.",
+            "One coach's 70.3 ranges for a rider with tested thresholds: 72 to 85% of "
+            "threshold power, 88 to 95% of threshold heart rate, an effort of 6 to 7 out of "
+            "10. On a climb the cap may rise 5 to 15% in power, or heart rate to the bottom "
+            "of the next zone, and no further.",
         ],
         "research": [
             "Reviews of pacing find that in events longer than a couple of minutes an evenly "
@@ -118,6 +143,8 @@ TOPICS: dict[str, dict[str, Any]] = {
             "Long rides are where the race position and the race fuelling get practised.",
             "The bike is paced for the run. Getting off feeling it was slightly too easy is "
             "the right result.",
+            "Those ranges are reference. The heart-rate cap in his contract is what he rides "
+            "to, and his goal split is the target, not a time to beat.",
         ],
         "do_not": [
             "Chasing a speed or another rider.",
@@ -132,6 +159,16 @@ TOPICS: dict[str, dict[str, Any]] = {
             "fatigue builds, and it separates athletes with the same fresh fitness.",
             "The usual field check is drift on a long steady session: heart rate climbing "
             "against a held pace or effort. Coaches treat under about 5% as solid.",
+            "One coach's long runs range from 75 minutes to two or three hours depending on "
+            "the race distance, with the structured versions built around two hours. Extra "
+            "distance is earned: drift under 5% at the current length before the run gets "
+            "longer.",
+            "Race-pace blocks inside the long run start at 15 minutes with 5 minutes easy "
+            "between, and grow to 20 and then 25 over the weeks. A hill placed about four "
+            "fifths of the way through rehearses a course that climbs late.",
+            "One coach's 70.3 run guide: 88 to 95% of threshold heart rate, an effort of 6 to "
+            "7 out of 10, even splits, and no sprint out of T2. Time banked early costs more "
+            "late than it gains.",
         ],
         "research": [
             "The levers coaches use are volume built over months, race-pace work placed late "
@@ -144,10 +181,16 @@ TOPICS: dict[str, dict[str, Any]] = {
             "Run volume grows about 10% a week (rule 8). Durability comes from the long run "
             "and the long ride arriving every week, not from one heroic session.",
             "Long sessions are fuelled. Doing them short of carbohydrate trains the fade.",
+            "His long run is one continuous easy block under its ceiling until the specific "
+            "phase. Race-pace blocks arrive then (rule 10), and his goal pace is the fastest "
+            "they go.",
+            "On race day the run is paced to his goal split and no faster. If the first "
+            "kilometres feel easy, the plan is working.",
         ],
         "do_not": [
             "Racing the first kilometre out of T2.",
             "Adding run volume in a jump to chase durability.",
+            "A run-walk structure in his long run. It is one continuous block.",
         ],
     },
     "brick": {
@@ -355,24 +398,41 @@ TOPICS: dict[str, dict[str, Any]] = {
         ],
     },
     "recovery": {
-        "title": "Missed sessions, illness and recovery weeks",
+        "title": "Missed sessions and recovery weeks",
         "evidence": "Coaching practice.",
         "pros": [
             "Pros protect consistency over any single session. A missed session is dropped, "
             "not crammed into the next day.",
             "Recovery weeks are part of the plan, not a reward. Here that is every fourth week.",
-            "Illness: fever, chest symptoms or body aches stop the session, and the return "
-            "starts with easy days. A head cold allows easy work only.",
+            "Fitness goes slowly: about a week can be missed before performance drops in any "
+            "way that matters.",
+            "Coaches scale the response to the gap. One or two days: carry on as planned, and "
+            "go lighter for a day or two if the cause was itself a strain (illness, an "
+            "all-nighter, hard travel). Three to seven days: back onto the plan, with half to "
+            "three quarters of the missed volume added back over the next three to four "
+            "weeks, 15 to 30 minutes at a time. Ten to fourteen days or more: the plan is "
+            "rebuilt, starting with three days to two weeks of lighter work.",
+            "The first days back are never doubled. That is where catch-up fatigue comes from.",
         ],
         "research": [],
         "for_him": [
-            "A missed easy session is let go. A missed key session moves inside the week if "
-            "the spacing still works; otherwise it is dropped and the next one is kept.",
+            "A missed easy bike or run is let go. A missed swim is the exception: it is "
+            "rebooked inside the same week, because three swims a week is a strict rule and "
+            "frequency is the stimulus. It goes on a free day, never on top of another swim.",
+            "A missed key session moves inside the week if the spacing still works; otherwise "
+            "it is dropped and the next one is kept.",
             "Two missed key sessions in a week is a replan, said plainly. It is not a guilt trip.",
+            "One miss is data. What counts as a pattern is read from `plan_adherence`, never "
+            "from memory or a feeling.",
+            "After ten days or more away, the long sessions restart shorter than where they "
+            "stopped and build back. Run volume returns under the 10% cap (rule 8).",
+            "Sessions lost to illness or to travel follow the same rule: they are gone, not "
+            "made up.",
         ],
         "do_not": [
             "Doubling up to catch up.",
             "Treating one bad day as a trend.",
+            "Making up a missed swim by lengthening the next one. Frequency is the point.",
         ],
     },
     "strength": {
@@ -396,10 +456,679 @@ TOPICS: dict[str, dict[str, Any]] = {
             "Lifting to failure inside the specific phase or later.",
         ],
     },
+    "testing": {
+        "title": "Benchmark tests and setting zones",
+        "evidence": "Coaching practice. These are field estimates, not lab measurements.",
+        "pros": [
+            "Threshold heart rate, run or bike: a 30-minute solo time trial raced evenly. Lap "
+            "the watch at 10 minutes. The average heart rate of the last 20 minutes is the "
+            "threshold.",
+            "From the same test, run threshold pace is the average pace of the whole 30 "
+            "minutes, and bike threshold power is the average power of the whole 30.",
+            "Friel hangs his zones off those numbers. His easy aerobic zone 2 is 85 to 89% of "
+            "threshold heart rate running and 81 to 89% riding.",
+            "The indoor ramp test takes threshold power as 75% of the best one-minute power. "
+            "It needs a rested rider. A tired or cautious test gives a low number, and every "
+            "session after it inherits the mistake.",
+            "Swim: the 400 and 200 time trials in one session, the 400 first, with five to "
+            "eight minutes of easy swimming between. The result sits close to 1,500 m "
+            "time-trial pace. A 1,000 m time trial is the alternative: its average pace per "
+            "100 is threshold pace.",
+            "The common shortcut for bike threshold power is 95% of a 20-minute all-out "
+            "effort. One coach who measured his own riders found the true figure anywhere "
+            "from 86 to 96%, and rates the shortcut accurate for about half of them. A longer "
+            "test of 35 minutes or more, started just under the expected threshold, is closer.",
+            "Retest cadence: the bike about every four to six weeks, the swim every six to "
+            "eight (published guidance runs from four to eight), and any of them after more "
+            "than three to four weeks away from training. Friel ties testing to the end of a "
+            "recovery week, which lands on the same four to six weeks.",
+        ],
+        "research": [
+            "In 13 recreational male triathletes preparing a half-distance race, the time in "
+            "an 800 m swim test correlated with the race swim time and with the total race "
+            "time.",
+        ],
+        "for_him": [
+            "A test sets training zones. It never sets a race pace faster than the goal he "
+            "chose.",
+            "Never invent a threshold. With no test on record, or none in the last eight "
+            "weeks, say so once and book it.",
+            "A test is a hard day (rule 6). It replaces that sport's quality session for the "
+            "week and goes where he is fresh, which usually means the end of a recovery week.",
+            "His Peloton threshold power is an indoor number (rule 7). A ramp test there "
+            "updates it and nothing else. For the road the test that matters is the 30-minute "
+            "heart-rate one, because outdoors he rides by heart rate.",
+            "If the 200 comes out slower per 100 than the 400, the swim test was mispaced. "
+            "Repeat it rather than train on it.",
+            "Where a tested zone and a ceiling in his contract disagree, the contract wins "
+            "until he changes it.",
+        ],
+        "do_not": [
+            "Testing in the taper or in race week.",
+            "Testing tired, ill or after a short night.",
+            "Reading a zone percentage out to him as if it were the session.",
+        ],
+    },
+    "periodisation": {
+        "title": "Building the block: phases, ramp rate and recovery weeks",
+        "evidence": "Moderate for a large easy base. Coaching practice for the ramp numbers.",
+        "pros": [
+            "Friel's guide for training load: fitness (CTL) rising about 5 to 8 points a week "
+            "suits most athletes. Above 8 is crash-training territory, and 10 or more is held "
+            "for a week at most. Under 5 usually means the training lacks focus.",
+            "A sustainable ramp is held for a few weeks and then eased for a few days. Fitness "
+            "dips in the easy stretch and that is expected. The cost of skipping it shows up "
+            "weeks later as illness or burnout, not the next morning.",
+            "Life stress counts as load. Through exams, a move or a run of bad sleep the ramp "
+            "comes down, whatever the chart says.",
+            "A sudden steep ramp usually means fatigue is on the way and recovery should "
+            "follow. A wrong threshold setting bends every load number, so the threshold is "
+            "checked before the ramp is trusted.",
+            "Friel on recovery weeks: most serious athletes need one after two to five weeks "
+            "of hard training, and it lasts four to six days or more, not always seven. The "
+            "first two or three days are short and very easy, with a full day off. Once the "
+            "fatigue lifts, two or three days of short sessions at about race intensity "
+            "follow, and that is where a test goes. Too little beats too much.",
+            "One USA Triathlon coach cuts a recovery week's volume by about 30% from the week "
+            "before and plans at least two days with no training in it.",
+        ],
+        "research": [
+            "Nine triathletes over an 18-week Ironman build did 68% of their training below "
+            "the first threshold. More time there went with a faster race (r = -0.92), and a "
+            "larger share of moderate work went with a slower one (r = 0.94).",
+            "In 13 recreational half-distance triathletes, a polarized mix (about 85, 4 and "
+            "11% easy, moderate and hard) and a pyramidal one (about 78, 19 and 3%) finished "
+            "two seconds apart in a race of over five hours. Moderate work was not wasted, "
+            "and neither mix was clearly better.",
+            "By phase: a 2022 systematic review of highly trained distance runners found a "
+            "pyramidal mix (easy, then moderate, then hard) through the preparatory and "
+            "pre-competitive periods, moving toward a polarized one in the competitive "
+            "period. That is runners, and a recommendation drawn from practice, not a trial.",
+        ],
+        "for_him": [
+            "Rule 10 sets his phases and what each is for. Read the phase from the plan, not "
+            "from memory, and do not bring a later phase's work forward.",
+            "Every fourth week is his recovery week. Feeling good is not a reason to skip it.",
+            "His recovery week has the usual shape: short and easy first, with the rest day "
+            "the plan gives it, then one short sharp session once he feels fresh. A benchmark "
+            "test, when one is due, goes at the end of it.",
+            "By phase in his plan: base is easy volume and technique, build adds controlled "
+            "threshold work, specific puts race-effort work into the long sessions. The share "
+            "of easy time stays high in all of them.",
+            "A weekly check on the ramp: 5 to 8 is on track in base and build. Above 8 two "
+            "weeks running, hold the next week flat instead of adding. Under 5 for two weeks "
+            "outside a recovery week or the taper, find the missed sessions before adding "
+            "anything new.",
+            "Run volume keeps its own cap of about 10% a week (rule 8). No load target "
+            "overrides it.",
+            "When a week has to shrink, this is the order of what stays: the long ride or "
+            "brick, the long run, three swims, the run quality session. Easy extras go first.",
+        ],
+        "do_not": [
+            "Chasing a load number with a jump in running.",
+            "Adding intensity to stand in for missed volume.",
+            "Skipping the recovery week to protect a streak.",
+        ],
+    },
+    "illness": {
+        "title": "Illness and the return to training",
+        "evidence": "Expert opinion. The usual rules are conventions, not tested in trials.",
+        "pros": [
+            "Illness: fever, chest symptoms or body aches stop the session, and the return "
+            "starts with easy days. A head cold allows easy work only.",
+            "The neck check: with symptoms only above the neck (runny nose, sore throat, "
+            "congestion), try 10 to 15 minutes easy. If nothing gets worse, carry on at "
+            "reduced intensity. If it does, stop.",
+            "Sports physicians want 24 hours free of fever before any return, then a gradual "
+            "build over several days rather than straight back onto the plan.",
+        ],
+        "research": [
+            "A 2014 review of feverish illness in athletes found no consensus that supports "
+            "training before a fever has gone, and warned that hard exercise during one can "
+            "make the illness worse. It rates the neck check as expert opinion.",
+            "After a feverish illness with whole-body symptoms, published advice ranges from "
+            "resuming once the fever has gone to waiting 7 to 14 days.",
+        ],
+        "for_him": [
+            "Fever, chest symptoms or body aches: no training, and no bargaining. This sits "
+            "on the strict list.",
+            "The way back: a full day free of fever first. Then short easy sessions, and the "
+            "first quality session only after two or three easy days have felt normal. Heart "
+            "rate running high for an easy effort means one more easy day.",
+            "Sessions lost to illness are gone. They are not made up.",
+            "Chest pain, a racing or irregular heartbeat, or breathlessness out of proportion "
+            "to the effort, during an illness or after it: stop and see a doctor. The coach "
+            "does not judge these.",
+            "Symptoms that pass ten days, or that get worse after getting better, go to a "
+            "doctor.",
+        ],
+        "do_not": [
+            "Naming what he has. Work from what he reports.",
+            "Sweating it out, or testing fitness on the first day back.",
+            "Training through a fever to protect a streak.",
+        ],
+    },
+    "travel": {
+        "title": "Travel and time zones",
+        "evidence": "A 2021 consensus statement, which itself calls the evidence thin.",
+        "pros": [
+            "Teams plan the training load around a trip beforehand: the travel days are the "
+            "easy days, and the hard work is done before leaving or after settling.",
+        ],
+        "research": [
+            "Jet lag starts at about three time zones. The body clock shifts roughly half a "
+            "day per zone flying west and a full day per zone flying east.",
+            "On arrival: low to moderate training only, short naps early in the day, caffeine "
+            "in the local morning only, meals and daylight on local time.",
+            "On the plane: sip water, skip alcohol, move at stopovers. Leave rested. Sleep "
+            "lost before the trip is not recovered during it.",
+            "The same statement found little evidence for specific travel-fatigue remedies.",
+        ],
+        "for_him": [
+            "Count the time zones from where he actually is. Never assume where he is flying "
+            "from.",
+            "For the race, arrival allows the clock to settle by the days-per-zone rule, plus "
+            "a day for check-in and racking.",
+            "On an ordinary trip the session shrinks to what the day allows, an easy run or a "
+            "short swim, or it is dropped. Key sessions are moved to before the trip, not "
+            "squeezed into it.",
+            "The first session after a long travel day is easy, whatever the plan said.",
+        ],
+        "do_not": [
+            "A key session on a travel day.",
+            "Sleeping pills or melatonin on the coach's say-so. That is a doctor's call.",
+        ],
+    },
+    "open_water": {
+        "title": "Open water: sighting, drafting, cold water and wetsuit rules",
+        "evidence": "Coaching practice, plus the race rulebook for wetsuits.",
+        "pros": [
+            "Sighting is lift, look, breathe: eyes up mid-stroke, then turn to breathe. About "
+            "every six strokes, more often in chop. It is learned in the pool first, for "
+            "example two or three sightings a length inside a set of 200s.",
+            "Landmarks beat buoys: a tower, a roof or a tall tree behind the line, picked from "
+            "the shore before the start. A ripple is enough to hide a buoy.",
+            "Drafting is directly behind the feet, close enough to almost touch toes. Dropping "
+            "back about a metre gives away almost half the benefit. A newer swimmer often does "
+            "better holding his own straight line.",
+            "Cold water with no warm-up swim: an easy ten-minute jog that finishes just "
+            "before the start, a slow walk in instead of a sprint, and a steady in-and-out "
+            "breath for the first few hundred metres. Swimming in cold water beforehand, "
+            "when it is possible, is the real preparation.",
+            "IRONMAN age-group wetsuit rules: allowed up to and including 24.5 C (76.1 F), "
+            "mandatory below 16 C (60.8 F), 5 mm maximum thickness. The call is made from the "
+            "water temperature on race morning.",
+        ],
+        "research": [],
+        "for_him": [
+            "The race wetsuit is swum in several times before race week, open water included, "
+            "so nothing about it is new on the day.",
+            "Sighting goes into pool swims from the build phase on: a few lengths each swim, "
+            "every sixth stroke. It costs no extra session.",
+            "His start is controlled. He seeds himself honestly in a rolling start, settles "
+            "inside the first 200 m, and only then looks for feet.",
+            "Race swim pace is the goal he chose. Open water is where he learns to hold it "
+            "straight, not where he finds a faster one.",
+        ],
+        "do_not": [
+            "Feeling the water temperature for the first time when the gun goes.",
+            "Trusting someone else's line. He keeps sighting, even on feet.",
+        ],
+    },
+    "bike_setup": {
+        "title": "Aero position, and indoor against outdoor riding",
+        "evidence": "Wind-tunnel figures for equipment. Coaching practice for the rest.",
+        "pros": [
+            "About 85% of a rider's power goes into pushing air, and up to 85% of that drag "
+            "is the rider, not the bike. Position comes first.",
+            "One coach's wind-tunnel list of savings over a 40 km time trial: a close-fitting "
+            "suit about 134 seconds, aerobars 122, an aero helmet 67, an aero front wheel 42, "
+            "a rear disc 29, an aero frame 17. The cheap changes are the big ones.",
+            "A good position is a trade: low and narrow enough to be fast, open enough to "
+            "breathe, see and make power for the whole ride. Head tucked into the shoulders, "
+            "pads inside hip width, front end only as low as he can stay.",
+            "Indoor power runs lower for many riders, by as much as 20 to 30 watts, mostly "
+            "from heat and a fixed position. The fixes are a big fan, a cool room and a test "
+            "done on that trainer. Past about 10 watts of difference, indoors and outdoors "
+            "each get their own threshold.",
+        ],
+        "research": [],
+        "for_him": [
+            "Rule 7 already separates the two: his Peloton power is an indoor number and does "
+            "not go outside. Outdoor rides are judged on lap-average heart rate.",
+            "Indoors, heart rate climbing at steady power in a warm room is heat, not lost "
+            "fitness. Fan first, then judge the session.",
+            "The race position is practised on the long rides from build onward. He should be "
+            "able to stay in it for most of the ride, coming up for climbs, corners and feeds.",
+            "A change of helmet, suit, wheels or position is made before the peak rehearsal, "
+            "so the rehearsal tests it. Nothing new in race week.",
+        ],
+        "do_not": [
+            "A position he can hold for twenty minutes.",
+            "Buying speed before fixing position.",
+            "Carrying Peloton watts to an outdoor ride.",
+        ],
+    },
+    "race_week": {
+        "title": "Race week and race morning",
+        "evidence": "Coaching practice.",
+        "pros": [
+            "Race-week jobs, from one physician-coach's list: a mechanic checks the bike "
+            "early, and after any travel he rides it through every gear; he walks the swim "
+            "exit and the transition; all race food is bought, to an eating plan that worked "
+            "in training; "
+            "the bike course is driven for hills and aid stations; the meeting point, the "
+            "medical tent and the timing table are found before they are needed.",
+            "Race morning: up three to four hours before the start, and at transition at "
+            "least an hour before it closes. Tyres, brakes, gears and bottles get checked. "
+            "The warm-up starts about 45 minutes out: five to ten minutes of easy running, "
+            "and a short swim if the race allows one.",
+            "Nerves and a flat mood during a taper are normal. The answer is never an extra "
+            "session.",
+        ],
+        "research": [],
+        "for_him": [
+            "The last 14 days are on the strict list: sleep, alcohol, late nights, new kit, "
+            "new food, extra sessions.",
+            "The bike is rebuilt and ridden the day he arrives. A problem found early is a "
+            "visit to a mechanic. Found the day before, it is a crisis.",
+            "Sessions are short with a few race-pace touches (see the taper). The course is "
+            "driven, not ridden or run in full.",
+            "Breakfast is the one he has eaten before his long sessions, at the time he has "
+            "practised. His fuelling numbers govern it.",
+            "The night before: kit laid out against a written list, alarm set, in bed on "
+            "time. One poor night then matters less than the week before it.",
+            "Arrival is set by the time zones crossed: about a day per zone flying east and "
+            "half a day flying west for the body clock, plus a day for check-in and racking. "
+            "Count the zones from where he actually is.",
+        ],
+        "do_not": [
+            "Anything bought at the expo, used on race day.",
+            "A fitness test, or one last long session for confidence.",
+            "Working out breakfast from a body weight that is not on record.",
+        ],
+    },
+    "transitions": {
+        "title": "Transitions, step by step",
+        "evidence": "Coaching practice and the rules of the sport.",
+        "pros": [
+            "Beforehand: walk the route in race order (swim exit to rack, rack to bike out, "
+            "bike in to rack, rack to run out) and pick a landmark for his row.",
+            "Set-up: bike racked by the saddle with bottles and food already on it; helmet "
+            "open with sunglasses inside; bike shoes by the front wheel; run shoes with "
+            "elastic laces behind them, race belt and hat on top.",
+            "T1 in order: goggles up, unzip and pull the suit to the waist while running; cap "
+            "and goggles off; suit off one leg at a time, standing; helmet on and buckled "
+            "before the bike leaves the rack; shoes; run the bike past the mount line, then "
+            "get on.",
+            "T2 in order: in the last eight to ten minutes of the ride check how he feels "
+            "and what he has eaten and drunk, stand for 5 to 10 seconds a few times and spin "
+            "a higher cadence; one foot on the ground before the dismount line; run the bike "
+            "to the rack; rack it, then helmet off; shoes on; belt and hat go on while moving.",
+            "The rules behind the order: the helmet is on and fastened before the bike leaves "
+            "the rack and stays fastened until the bike is back on it. He mounts only once a "
+            "foot is across the mount line.",
+            "Lubricant on the forearms and lower legs helps the suit come off. At this "
+            "distance socks are worth the seconds.",
+        ],
+        "research": [],
+        "for_him": [
+            "Transitions are rehearsed, not improvised: a few wetsuit removals after "
+            "open-water swims, and a mount, dismount and shoe change at the end of rides from "
+            "build onward. Every brick is a T2 rehearsal.",
+            "Bike shoes go on in transition unless he has practised leaving them on the "
+            "pedals. Race day is not where that is learned.",
+            "Calm and in order beats rushed with a step forgotten. The only speed goal is to "
+            "keep moving.",
+            "The race's athlete guide outranks this list on bags, racking and what may sit "
+            "by the bike.",
+        ],
+        "do_not": [
+            "Touching the bike with the helmet unbuckled.",
+            "Sitting down.",
+            "A flying mount tried for the first time in the race.",
+        ],
+    },
+    "contingency": {
+        "title": "When the race goes wrong",
+        "evidence": "Coaching practice.",
+        "pros": [
+            "The plan is made beforehand. For each likely problem: does he have the item, the "
+            "tool and the skill, and if not, what changes before race day.",
+            "Goggles knocked or leaking: move out of the traffic, roll onto the back, keep "
+            "kicking and reseat them slowly. The seconds come back on the bike.",
+            "Rattled or short of breath in the swim: slow the stroke and lengthen the exhale. "
+            "A kayak is there to be held if he needs it.",
+            "Calf cramp in the water: ease the kick, pull the toes toward the shin and keep "
+            "the arms turning.",
+            "Flat tyre: a practised tube change takes under five minutes, and slow is fast. "
+            "Back on the road he returns to plan effort. Chasing the lost time is paid for on "
+            "the run.",
+            "Any other mechanical: wait for race support. Help from outside the race risks "
+            "disqualification, and a bike that is not safe ends the day.",
+            "Overheating on the run: slow down, pour water over head and kit at the aid "
+            "station, walk a few minutes, then return to effort.",
+            "Lost timing chip, or a medical question: the timing table and the medical tent, "
+            "both located before the race.",
+            "Stopping: anything beyond normal race discomfort, such as numbness, favouring a "
+            "leg or doubt after a crash, goes to the medical team.",
+        ],
+        "research": [],
+        "for_him": [
+            "Each fix is practised or packed before the peak rehearsal: a tube change at home "
+            "against the clock; tube, levers and inflator on the bike; a second pair of "
+            "goggles in the bag.",
+            "A lost bottle or gel is replaced at the next aid station. He knows what the "
+            "stations carry because the athlete guide lists it. Then his own fuelling plan "
+            "carries on from where it was.",
+            "A cold morning, or a shortened or cancelled swim, changes nothing after it: the "
+            "same bike caps and the same run plan.",
+            "Something going wrong is expected. One problem, one fix, back to the process.",
+            "Three layers are agreed before the gun: the goal he chose, a fallback if the "
+            "conditions turn, and finishing well. Dropping a layer mid-race is a plan, not a "
+            "failure.",
+        ],
+        "do_not": [
+            "Riding harder to win back time lost to a problem.",
+            "Accepting outside help with the bike.",
+            "Racing on a bike or a body he is unsure of after a crash.",
+        ],
+    },
+    "victoria": {
+        "title": "IRONMAN 70.3 Victoria: course and conditions",
+        "evidence": (
+            "Local coaches' and racers' practice, from dated previews, listings and reports. "
+            "The current athlete guide outranks every line."
+        ),
+        "pros": [
+            "Date: Sunday 30 May 2027, from IRONMAN's 2027 North American schedule as "
+            "reported in October 2026.",
+            "Venue: Hamsterly Beach on Elk Lake, north of Victoria, with a single transition "
+            "area (2024 report). Parking there is very limited, so racers use the shuttle or "
+            "a drop-off (2025 forum reports).",
+            "Swim: 1.9 km, one loop in the lake, self-seeded rolling start (2017, 2018 and "
+            "2024 sources). Trees shelter the lake and it is usually calm.",
+            "Water temperature changes with the year. Swimmers measured about 14 to 15 C in "
+            "mid-May 2022, one race listing gives an average of 19 C, and a local coach "
+            "expected about 20 C for the early-June race of 2017. It is a wetsuit swim. In "
+            "the cold spring of 2022 racers understood that the organisers could shorten or "
+            "cancel it.",
+            "Bike: 90 km, one loop on the Saanich Peninsula. Rolling with few flat stretches, "
+            "quiet rural roads, some technical sections, and the first half is the easier "
+            "half. The main climb comes late: Willis Point Road, about 2.5 km at about 5%, "
+            "near 70 km on the 2017 course, where more climbing followed it. A 2024 account "
+            "calls it the last major climb, with punchy climbs around it.",
+            "Run: 21.1 km, two laps of Elk Lake on hard-packed dirt and gravel, about 80% "
+            "shaded by a local coach's 2017 estimate. Accounts from 2017 to 2025 run from "
+            "mostly flat to rolling, with roots, a small rise each lap and an out-and-back "
+            "turn. Racers call it slower than a road half.",
+            "Weather: cool mornings near 9 C. One listing shows highs of 13 to 17 C on 30 May "
+            "across 2022 to 2026. The 2024 race started in heavy rain on slick roads. Racers "
+            "pack arm warmers, toe covers and a vest for the first hour of the bike.",
+        ],
+        "research": [],
+        "for_him": [
+            "Use this only while Victoria is the race in his plan. Before race week, read the "
+            "current athlete guide and drop anything here that it contradicts.",
+            "Water in the mid-teens is possible. He swims in the race wetsuit in cool open "
+            "water beforehand, and takes the warm-up swim if one is offered.",
+            "The bike rewards patience: under the cap through the rolling first half, the "
+            "late climb seated at the cap, nothing spent on the short climbs after it. Climbs "
+            "are ridden at the same effort, not the same speed.",
+            "The trail is slower than road for the same effort. He runs to his goal split by "
+            "effort and heart rate and does not force the watch pace over roots and turns.",
+            "A cool and possibly wet start: the first-hour layers are chosen from the "
+            "forecast the day before, and wet corners are ridden gently.",
+            "In the specific phase some long rides put a climb late in the ride, and some "
+            "long runs go on packed trail.",
+        ],
+        "do_not": [
+            "Quoting an elevation figure. None of the sources read gives an official one.",
+            "Treating a past year's water temperature or weather as a forecast.",
+            "Heat preparation by default. This race is more often cool than hot.",
+        ],
+    },
+    "monitoring": {
+        "title": "Reading recovery: HRV, resting heart rate and sleep",
+        "evidence": "Moderate. Two small trials favour HRV-guided training. The cut-offs are "
+                    "practitioner rules.",
+        "pros": [
+            "Coaches read the 7-day average of HRV against the athlete's own normal range, "
+            "never a single night. Four or five readings a week are enough.",
+            "The switch rule: while the weekly average sits inside his normal range, hard "
+            "sessions go ahead. When it drops below, by about half a standard deviation of "
+            "his own average, hard work is swapped for easy work or rest until it comes back.",
+            "A single large drop, or being unwell, means rest or easy whatever the average "
+            "says.",
+        ],
+        "research": [
+            "40 recreational runners over 8 weeks: the group that timed hard sessions by "
+            "morning HRV did fewer of them (about 13 against 18) and improved 3,000 m time by "
+            "2.1%, against 1.1% on the fixed plan.",
+            "17 trained cyclists over 8 weeks: the HRV-guided group raised 40-minute "
+            "time-trial power by about 7%, and the fixed-plan group barely changed. Both "
+            "studies are small.",
+        ],
+        "for_him": [
+            "His watch gives overnight HRV against his own baseline, with resting heart rate "
+            "and sleep. Read them together and as a trend. Several days under baseline with "
+            "resting heart rate up and sleep down is the signal. One odd night is not.",
+            "It changes one thing, the hard session. Under baseline on a quality day, that "
+            "session goes easy, or moves a day if the week's spacing allows.",
+            "The long ride, the brick and the long run are kept unless he is ill or the trend "
+            "has been down for days. Then it is a recovery problem to name (rule 9), not a "
+            "session to downgrade quietly.",
+            "Alcohol, a late night, travel, exams and the start of an illness all lower HRV. "
+            "Ask what happened before blaming the training.",
+            "The answer is go as planned, go easy, or rest, in a sentence. Figures only when "
+            "he asks for them.",
+        ],
+        "do_not": [
+            "Cancelling a session over one night's number.",
+            "Using a good number to add work that is not in the plan.",
+            "Reciting HRV figures at him unprompted.",
+        ],
+    },
+    "energy": {
+        "title": "Eating enough for the training (energy availability)",
+        "evidence": "Strong that long-running under-fuelling harms health and performance. "
+                    "Thinner in men, who appear in about a fifth of the studies.",
+        "pros": [
+            "Sports medicine treats long-running under-fuelling as a syndrome of its own, "
+            "relative energy deficiency in sport. Estimates of how common it is run from 15 "
+            "to 80% depending on the sport.",
+            "It is assessed by a sports doctor, with blood tests, history and the IOC's "
+            "clinical tool. A coach or an app does not decide it.",
+        ],
+        "research": [
+            "The 2023 IOC consensus lists the effects: weaker bones and stress fractures, low "
+            "iron, more illness, poor sleep, low mood, a blunted response to training and "
+            "slower recovery.",
+            "Men show the same picture, though it seems to take a deeper shortfall than in "
+            "women before signs appear. Two early signs the consensus highlights in men are "
+            "a drop in sex drive and fewer morning erections.",
+            "In endurance-trained men it goes with lower testosterone, lower bone density and "
+            "a lower resting metabolic rate. In one comparison, training lost to illness was "
+            "about three times higher in athletes at risk.",
+            "Low carbohydrate intake speeds the problem up on its own, even when total energy "
+            "looks adequate.",
+            "A short spell of under-eating can make an athlete faster for a while, which is "
+            "why it goes unnoticed.",
+        ],
+        "for_him": [
+            "The default is that he eats to the work: key sessions fuelled, nothing hard or "
+            "long fasted, and intake rising when the training load does.",
+            "Signs worth one plain question, never a lecture: weight dropping without a plan, "
+            "performance flat or falling for weeks despite consistent training, one illness "
+            "after another, poor sleep with low mood, or a bone that hurts with impact.",
+            "Two or more of those together, or any bone pain: say it once, plainly, and point "
+            "him to a sports doctor. `physio_reference` carries the referral triggers. Do not "
+            "name a condition.",
+            "Weight loss is not a goal inside build, specific, peak or taper. If he wants to "
+            "change his weight, that is a base-phase project with a dietitian.",
+            "Calorie questions are answered from his own `daily_energy` figures when they are "
+            "present, never from a formula.",
+        ],
+        "do_not": [
+            "Diagnosing, or using the syndrome's name as a label for him.",
+            "Praising weight loss, or suggesting a race weight.",
+            "Working out an energy-availability figure. It needs lab measures he does not "
+            "have.",
+        ],
+    },
+    "mental": {
+        "title": "Mental skills: nerves, self-talk and focus",
+        "evidence": "Moderate: a systematic review of 46 studies supports a few simple skills.",
+        "pros": [
+            "Coaches split a long race into process and outcome. For the first two thirds to "
+            "three quarters, attention stays on what he controls: the stroke, the effort cap, "
+            "the next feed, the next aid station. Time and place wait for the last part.",
+            "Goals are set in layers beforehand, so a change in conditions switches the plan "
+            "instead of ending it.",
+            "Banking time early is a losing trade: the back half costs more than the front "
+            "half gains.",
+            "Anxiety and a flat mood in the taper are expected. They are not lost fitness.",
+        ],
+        "research": [
+            "Motivational self-talk lowered perceived effort and improved endurance "
+            "performance in four of five studies, including a 10 km time trial against "
+            "neutral self-talk.",
+            "Goal setting improved endurance performance in the studies that tested it. The "
+            "evidence for imagery is thinner and mixed.",
+            "Mental fatigue from demanding thinking beforehand made endurance performance "
+            "worse in all three studies that tested it, through higher perceived effort.",
+            "Encouragement from other people reliably helps.",
+        ],
+        "for_him": [
+            "One or two short cue phrases, chosen by him and used in training first, for the "
+            "moments he knows are coming: the swim start, the late climb, the second lap of "
+            "the run.",
+            "Race morning is kept mentally quiet: no studying and no problem-solving. A heavy "
+            "exam or study day before a key session raises the effort for the same pace. Say "
+            "so, and do not read it as lost fitness.",
+            "Nerves: call them normal, give him the next concrete action, and stop. No pep "
+            "talk he did not ask for.",
+            "Confidence comes from evidence. Point at a session he has done, not at a slogan.",
+            "Dread, low mood or lost interest that lasts for weeks, in training and out of "
+            "it, is beyond coaching. Say it once and suggest he talks to someone qualified.",
+        ],
+        "do_not": [
+            "Motivational speeches.",
+            "Talk of times and placings early in a race or a hard session.",
+            "Adding a session to settle taper nerves.",
+        ],
+    },
 }
 
 # Topics that only make sense while the active event is a triathlon.
-TRI_ONLY = frozenset({"swim", "bike", "run", "brick", "race"})
+TRI_ONLY = frozenset({"swim", "bike", "run", "brick", "race", "open_water", "bike_setup",
+                      "race_week", "transitions", "contingency", "victoria"})
+
+# The pages read for the 2026-12 review, by topic. Kept beside the claims so a
+# line can be traced back to where it came from; never sent to the model.
+SOURCES: dict[str, tuple[str, ...]] = {
+    "testing": (
+        "https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/",
+        "https://support.trainerroad.com/hc/en-us/articles/360006903031-Ramp-Test-FAQs",
+        "https://www.trainingpeaks.com/blog/how-to-use-critical-swim-speed-training/",
+        "https://www.topendsports.com/testing/tests/critical-swim-speed.htm",
+        "https://support.myprocoach.net/hc/en-us/articles/360040593392-How-Does-The-CSS-Swim-Test-Work",
+        "https://support.myprocoach.net/hc/en-us/articles/4415959137549-Error-Your-200-pace-is-slower-than-your-400-pace",
+        "https://www.trainingpeaks.com/blog/the-physiology-of-ftp-and-new-testing-protocols/",
+        "https://www.trainingpeaks.com/blog/adjusting-your-functional-threshold-power-for-indoor-riding/",
+        "https://joefrieltraining.com/recovery-week-design/",
+        "https://www.jssm.org/jssm-18-708.xml%3EFulltext",
+    ),
+    "periodisation": (
+        "https://www.trainingpeaks.com/learn/articles/why-ramp-rate-is-an-important-training-metric/",
+        "https://www.trainingpeaks.com/blog/understanding-trainingpeaks-ramp-rate-for-better-coaching/",
+        "https://joefrieltraining.com/recovery-week-design/",
+        "https://usatriathlon.org/articles/training-tips/the-importance-of-recovery-weeks-and-rest-days",
+        "https://pubmed.ncbi.nlm.nih.gov/23921084/",
+        "https://www.jssm.org/jssm-18-708.xml%3EFulltext",
+        "https://pubmed.ncbi.nlm.nih.gov/35418513/",
+    ),
+    "recovery": (
+        "https://www.trainingpeaks.com/blog/how-to-handle-missed-workouts/",
+        "https://trainright.com/missed-workouts-guide-to-adjusting-training/",
+    ),
+    "illness": (
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4000470",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC7119033",
+        "https://www.usaswimming.org/news/2022/01/10/when-can-young-athletes-return-to-sport-after-illness",
+    ),
+    "travel": (
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC8279034",
+    ),
+    "swim": (
+        "https://blog.swimsmooth.com/p/5-common-stroke-flaws-and-how-to",
+        "https://www.trainingpeaks.com/blog/common-swimming-errors/",
+        "https://www.trainingpeaks.com/blog/how-to-use-critical-swim-speed-training/",
+        "https://support.myprocoach.net/hc/en-us/articles/360040593392-How-Does-The-CSS-Swim-Test-Work",
+    ),
+    "open_water": (
+        "https://slowtwitch.com/swimming/maximize-your-potential-with-simple-but-necessary-open-water-mechanics/",
+        "https://www.active.com/triathlon/articles/how-to-conquer-unexpected-swim-scenarios",
+        "https://www.slowtwitch.com/news/global-rule-standard-announced/",
+        "https://marathonhandbook.com/ironman-wetsuit-rules/",
+        "https://thetriathlete.co.uk/world-triathlon-competition-rules-2026-guide/",
+    ),
+    "bike": (
+        "https://www.trainingpeaks.com/blog/how-to-pace-a-long-course-triathlon-tactics-for-swim-bike-and-run/",
+    ),
+    "bike_setup": (
+        "https://www.trainingpeaks.com/blog/whats-the-big-deal-with-aerodynamics/",
+        "https://www.cyclingnews.com/features/tt-bike-fit-what-makes-a-good-position",
+        "https://www.trainingpeaks.com/blog/adjusting-your-functional-threshold-power-for-indoor-riding/",
+    ),
+    "run": (
+        "https://www.trainingpeaks.com/blog/how-triathletes-can-optimize-their-long-run/",
+        "https://www.trainingpeaks.com/blog/how-to-pace-a-long-course-triathlon-tactics-for-swim-bike-and-run/",
+        "https://www.trainingpeaks.com/blog/how-to-pace-a-long-course-triathlon-5-key-principles/",
+    ),
+    "race_week": (
+        "https://www.trainingpeaks.com/blog/7-things-to-do-week-before-ironman/",
+        "https://www.trainingpeaks.com/blog/triathlon-race-morning-faqs/",
+        "https://www.trainingpeaks.com/blog/the-perfect-ironman-70-3-taper-plan/",
+    ),
+    "transitions": (
+        "https://www.trainingpeaks.com/blog/transition-clinic-part-one-mastering-t1-swim-to-bike/",
+        "https://www.trainingpeaks.com/blog/transition-clinic-part-2-mastering-t2-bike-to-run/",
+        "https://www.trainingpeaks.com/blog/triathlon-race-morning-faqs/",
+        "https://www.tribc.org/?p=13486",
+        "https://thetriathlete.co.uk/world-triathlon-competition-rules-2026-guide/",
+    ),
+    "contingency": (
+        "https://www.active.com/triathlon/articles/how-to-get-through-a-race-that-s-gone-wrong",
+        "https://www.active.com/triathlon/articles/what-to-do-when-things-go-wrong-at-an-ironman",
+        "https://www.active.com/triathlon/articles/how-to-conquer-unexpected-swim-scenarios",
+        "https://www.trainingpeaks.com/blog/7-things-to-do-week-before-ironman/",
+        "https://www.trainingpeaks.com/blog/how-to-pace-a-long-course-triathlon-5-key-principles/",
+    ),
+    "victoria": (
+        "https://www.slowtwitch.com/triathlon/ironman-releases-full-2027-american-and-canadian-race-schedule/",
+        "https://raceraves.com/races/ironman-70-3-victoria",
+        "https://triathlonmagazine.ca/?p=16662",
+        "https://triathlonmagazine.ca/feature/ironman-70-3-victoria-preview/",
+        "https://falcon-gardenia-zfs5.squarespace.com/the-article/victoria-ironman-703-2024-winner-luke-taskers-perspective-on-an-early-season-classic",
+        "https://forum.slowtwitch.com/t/ironman70-3-victoria-logistics-and-riding-recommendations/1287391",
+        "https://forum.slowtwitch.com/t/victoria-70-3-elk-lake-swim-water-temps-now/815591",
+    ),
+    "monitoring": (
+        "https://www.trainingpeaks.com/blog/new-study-widens-hrv-evidence-for-more-athletes/",
+        "https://pubmed.ncbi.nlm.nih.gov/26909534/",
+    ),
+    "energy": (
+        "https://pubmed.ncbi.nlm.nih.gov/37752011/",
+        "https://bmjgroup.com/prolonged-mismatch-between-calories-eaten-and-burned-may-be-putting-many-athletes-at-risk-of-reds/",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC10388605",
+    ),
+    "mental": (
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4473096",
+        "https://www.trainingpeaks.com/blog/how-to-pace-a-long-course-triathlon-5-key-principles/",
+        "https://www.trainingpeaks.com/blog/the-perfect-ironman-70-3-taper-plan/",
+    ),
+}
 
 _CUE_RE = re.compile(
     r"how (?:do|should|can|hard|fast|long|much|many|often)|faster|quicker|improve|better|"
@@ -410,7 +1139,8 @@ _CUE_RE = re.compile(
 
 # (topic, always, subject). `always` routes on its own; `subject` only together
 # with a how-to cue, so "move my swim to Tuesday" does not drag the swim
-# reference into a scheduling turn.
+# reference into a scheduling turn. Order breaks ties, so the narrow topics sit
+# above the broad ones they overlap.
 _ROUTES: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str] | None], ...] = (
     ("alcohol", None, None),            # routed by mentions_alcohol, below
     ("sleep", re.compile(
@@ -419,32 +1149,114 @@ _ROUTES: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str] | None], ...] 
     ("taper", re.compile(
         r"\btaper\w*|race week|carb[- ]?load\w*|last (?:two|2|three|3) weeks|sharpen\w*|"
         r"peak (?:week|block|phase)", re.I), None),
+    ("race_week", re.compile(
+        r"race week|race morning|morning of (?:the |my )?race|"
+        r"(?:day|night) before (?:the |my )?race|pre[- ]race|"
+        r"race[- ]day (?:breakfast|morning|checklist|logistics|routine)|packing list|"
+        r"pack(?:ing)? for (?:the |my )?race|what (?:do i|should i|to) (?:pack|bring)|"
+        r"bike check[- ]?in|athlete (?:briefing|check[- ]?in)|race warm[- ]?up|"
+        r"warm[- ]?up (?:before|for) (?:the |my )?race|"
+        r"what time (?:should|do) i (?:get up|wake|arrive|eat)", re.I), None),
     ("race", re.compile(
-        r"race day|race morning|race plan|race strategy|race execution|"
-        r"how (?:should|do) i race|game ?plan|pacing (?:plan|strategy)|transitions?\b|"
-        r"\bt[12]\b", re.I), None),
+        r"race day|race plan|race strategy|race execution|"
+        r"how (?:should|do) i race|game ?plan|pacing (?:plan|strategy)", re.I), None),
+    ("transitions", re.compile(
+        r"\btransitions?\b(?! (?:run|to|into|from|week|phase|period)\b)|\bt[12]\b|"
+        r"mount line|dismount\w*|flying mount|wetsuit (?:off|removal|strip\w*)|"
+        r"rack(?:ing)? (?:my|the) bike|elastic laces|helmet (?:on|off|rule)",
+        re.I), None),
+    ("contingency", re.compile(
+        r"contingenc\w*|plan b\b|back[- ]?up plan|go(?:es)? wrong|went wrong|worst case|"
+        r"flat (?:tyre|tire)|(?:get(?:ting)?|got|fix(?:ing)?|chang(?:e|ing)) a flat\b|"
+        r"\bpuncture\w*|spare tube|\bmechanicals?\b|"
+        r"goggles (?:get|got|come|came|fall|fell|knock\w*|kick\w*|leak\w*|fog\w*)|"
+        r"\bpanic\w*|swim (?:is|gets|got|was) (?:cancel\w*|shorten\w*)|"
+        r"(?:cancel\w*|shorten\w*) (?:the )?swim|"
+        r"drop(?:ped|ping|s)? (?:a |my |the )?(?:bottle|gel|nutrition|chain)|"
+        r"los[te] (?:a |my |the )?(?:bottle|gel|chip|goggles)|"
+        r"cramp\w* (?:in|during|on) (?:the |my )?(?:swim|water|race)|"
+        r"crash(?:ed|es|ing)? (?:on|in|during) (?:the |my )?(?:bike|race|ride|course)|"
+        r"\bdnf\b", re.I), None),
+    ("victoria", re.compile(
+        r"\bvictoria\b(?! day)|elk lake|beaver lake|hamsterly|willis point|saanich|"
+        r"(?:bike|run|swim|race) course\b|"
+        r"course (?:profile|recon|preview|map|conditions|elevation)|"
+        r"\bthe course\b(?! of\b)|\bthe lake\b|"
+        r"what(?:'s| is) the (?:course|swim|bike|run) like|"
+        r"how (?:hilly|hard|flat|cold|warm|hot|technical) is (?:the )?"
+        r"(?:course|race|swim|lake|water|bike|run)\b|water temp\w*|"
+        r"race[- ]day (?:weather|forecast|conditions|temperature)|"
+        r"weather (?:for|on|at) (?:the |my )?race|"
+        r"\bweather\b[^.?!\n]{0,40}\brace\b|\brace\b[^.?!\n]{0,20}\bweather\b|"
+        r"what (?:do|should) i wear (?:for|in|on|at|during) (?:the |my )?"
+        r"(?:race\b|(?:swim|bike|run) leg)|arm warmers|toe covers|"
+        r"athlete guide|elevation (?:gain|profile)",
+        re.I), None),
     ("fuel", re.compile(
         r"\bg/h\b|grams? (?:per|an) hour|carbs? (?:per|an) hour|gut[- ]train\w*|"
         r"train(?:ing)? (?:my|the) gut|high[- ]carb|how (?:much|many) (?:carbs?|gels?|sodium)|"
         r"race (?:nutrition|fuel\w*)|fuel\w* (?:plan|strategy)|bonk\w*|fasted|"
         r"what (?:do|should) (?:the )?pros eat", re.I),
-     re.compile(r"fuel\w*|carb\w*|\bgels?\b|nutrition|sodium|electrolytes?|hydrat\w+", re.I)),
+     re.compile(r"fuel\w*|carb\w*|\bgels?\b|nutrition|sodium|electrolytes?|hydrat\w+|"
+                r"\beat(?:ing)?\b|breakfast", re.I)),
+    ("open_water", re.compile(
+        r"open[- ]water|wetsuit\w*|(?<!\bin )(?<!\bfirst )\bsight(?:ing|ed)?\b(?! of\b)|"
+        r"(?:swim|mass|rolling|beach|deep[- ]water) start|"
+        r"draft\w* (?:in|on|during) the swim|swim draft\w*|"
+        r"\bon (?:(?:someone'?s|their|his|her|the) )?feet\b|(?<!pull )\bbuoys?\b|"
+        r"cold (?:water|lake|swim)|water temp\w*|\blake\b|neoprene", re.I), None),
     ("swim", re.compile(
-        r"\bcss\b|critical swim|open[- ]water|wetsuit|sighting|"
-        r"swim (?:technique|form|stroke|drills?|test|pac\w+|speed|fitness|faster)|"
-        r"(?:faster|better|quicker) (?:at |in the |in my )?swim\w*|bilateral", re.I),
+        r"\bcss\b|critical swim|"
+        r"swim (?:technique|form|stroke|drills?|test|pac\w+|speed|fitness|faster|faults?)|"
+        r"(?:faster|better|quicker) (?:at |in the |in my )?swim\w*|bilateral|"
+        r"(?:my|high[- ]elbow|swim) catch\b|catch (?:phase|drill)|cross(?:ing)?[- ]?over|"
+        r"scissor kick|(?:sinking|dropping) (?:legs|hips)|(?:legs|hips) (?:sink|drop)\w*|"
+        r"breath(?:e|ing) (?:every|out|pattern|to (?:both|one))|stroke rate|pull buoy",
+        re.I),
      re.compile(r"\bswim\w*|\bpool\b|\bstroke\b|freestyle|front crawl", re.I)),
+    ("bike_setup", re.compile(
+        r"\baero(?!bic)\w*|bike fit|position on the bike|(?:bike|tt|riding|race) position|"
+        r"tri ?bars?\b|clip[- ]?ons?\b|disc wheel|deep(?:[- ]section)? wheels?|race wheels|"
+        r"tri ?suit|\bcda\b|"
+        r"indoors? (?:vs\.?|versus|or|and|than|to) outdoor\w*|"
+        r"outdoors? (?:vs\.?|versus|or|and|than|to) indoor\w*|"
+        r"(?:harder|easier|lower|higher|different) "
+        r"(?:indoors?|outdoors?|outside|inside|on the (?:trainer|peloton))|"
+        r"(?:peloton|trainer|indoor|outdoor) (?:watts|power|ftp|numbers?)|"
+        r"(?:watts|power|ftp) (?:outdoors?|outside|indoors?|inside|on the road)|"
+        r"transfer\w* (?:outdoors?|outside|to the road)", re.I), None),
     ("bike", re.compile(
         r"bike (?:pac\w+|leg|split|effort|strategy|fitness)|pac\w+ (?:the |my )?(?:bike|ride)|"
-        r"variability index|normali[sz]ed power|aero (?:position|bars?)|intensity factor|"
-        r"how hard (?:should|do|can) i (?:ride|bike)", re.I),
+        r"variability index|normali[sz]ed power|intensity factor|"
+        r"how hard (?:should|do|can) i (?:ride|bike)|"
+        r"what (?:power|watts|heart rate|hr) (?:should|do|can) i (?:ride|hold|bike|race)",
+        re.I),
      re.compile(r"\b(?:bike|biking|ride|riding|cycling)\b", re.I)),
     ("run", re.compile(
         r"off the bike|durab\w+|decoupl\w+|cardiac drift|(?:heart rate|hr) drift|"
         r"run (?:leg|split|pac\w+|strategy)|pac\w+ (?:the |my )?run|\bfad(?:e|es|ed|ing)\b|"
-        r"blow(?:ing|s)? up|hit(?:ting)? the wall", re.I),
+        r"blow(?:ing|s)? up|hit(?:ting)? the wall|"
+        r"how long (?:should|is|are) (?:my|the) long runs?|"
+        r"long run (?:pace|design|structure|length|distance|duration)|"
+        r"(?:negative|even|positive) splits?", re.I),
      re.compile(r"\brun(?:s|ning)?\b", re.I)),
     ("brick", re.compile(r"\bbricks?\b|transition run|\brehearsal\b", re.I), None),
+    ("testing", re.compile(
+        r"\bftp\b|\blthr\b|ramp test|time trial|\btt\b(?! (?:position|bike|bars?))|"
+        r"benchmark\w*|threshold (?:test|heart rate|hr|pace|power)|"
+        r"(?:fitness|swim|bike|run|css|field|ftp|threshold|30[- ]minute|20[- ]minute) tests?\b|"
+        r"\btest(?:ing)? (?:my|the) (?:ftp|css|threshold|fitness|zones)|\bretest\w*|"
+        r"(?:set|setting|update|updating|my|heart[- ]rate|hr|pace|power|training) zones\b|"
+        r"(?:set|find|know|estimate|measure) (?:my |the )?(?:\w+ )?threshold\b|"
+        r"critical swim|\b400 (?:and|/) ?200\b", re.I), None),
+    ("periodisation", re.compile(
+        r"periodi[sz]\w*|ramp rate|\bctl\b|\batl\b|\btsb\b|training load|chronic load|"
+        r"(?:base|build|specific) (?:phase|period|block)|(?:what|which) phase|"
+        r"how (?:much|fast|quickly) (?:can|should) i (?:build|increase|add|ramp)|"
+        r"(?:increase|build|add) (?:my )?(?:volume|mileage|hours)|10 ?% rule|"
+        r"too much too soon|training block|aerobic base|base building|"
+        r"build (?:my |a |an )?(?:aerobic )?base|deload|recovery week|down week",
+        re.I), None),
     ("intensity", re.compile(
         r"norwegian|double[- ]threshold|lactate|polari[sz]ed|pyramidal|80[ /:-]?20|"
         r"sweet ?spot|intensity distribution|gr[ae]y zone|zone ?2|\bz2\b|"
@@ -459,12 +1271,45 @@ _ROUTES: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str] | None], ...] 
         r"bicarb\w*|baking soda|beta[- ]alanine|\bketones?\b|supplements?|creatine|"
         r"nitrates?|beet(?:root)? juice|pre[- ]workout|caffeine (?:dose|pills?|tablets?)",
         re.I), None),
+    ("illness", re.compile(
+        r"\bsick\b(?! (?:of|ride|run|swim|session|workout|pace|time|bike|pr|pb|view)\b)|"
+        r"(?:am|i'm|im|been|was|feel(?:ing)?|felt|got|getting|fell|still|really|pretty|quite) "
+        r"ill\b|\bill (?:with|since|for|all|again|today|yesterday|this|last)\b|illness|"
+        r"(?:head|chest) cold|"
+        r"\ba cold\b(?! (?:morning|day|night|lake|water|swim|start|ride|run|race|shower|bath|"
+        r"plunge|one|front|snap|spell)\b)|"
+        r"\bflu\b|\bfever\w*|sore throat|\bcough\w*|runny nose|congest\w*|\bvirus\b|"
+        r"\bcovid\b|chest infection|under the weather|not feeling well|"
+        r"feel(?:ing)? (?:rough|awful|terrible|unwell)|body aches", re.I), None),
+    ("travel", re.compile(
+        r"\btravel\w*|\bflights?\b|\bfly(?:ing)? (?:to|out|in|home|back|across)\b|"
+        r"jet ?lag\w*|time ?zones?|red[- ]eye|\bairport\b|on (?:vacation|holiday)\b|"
+        r"out of town|road trip|\bhotel\b|\baway for\b", re.I), None),
     ("recovery", re.compile(
         r"miss(?:ed|ing)? (?:a |an |my |the |that |today'?s |yesterday'?s )?(?:\w+ )?"
         r"(?:session|workout|run|ride|swim|lift|day|week)|skip(?:ped|ping)?\b|"
-        r"make (?:it|that|them) up|catch(?:ing)? up|fell behind|behind on|\bsick\b|\bill\b|"
-        r"illness|a cold\b|\bflu\b|fever|sore throat|overtrain\w*|burn(?:ed|t)? ?out|deload|"
-        r"recovery week|rest day|day off", re.I), None),
+        r"make (?:it|that|them) up|catch(?:ing)? up|fell behind|behind on|"
+        r"burn(?:ed|t)? ?out|deload|recovery week|rest day|day off", re.I), None),
+    ("monitoring", re.compile(
+        r"\bhrv\b|heart[- ]rate variability|resting (?:hr|heart rate)|\brhr\b|body battery|"
+        r"training readiness|readiness score|recovery score|overreach\w*|overtrain\w*|"
+        r"am i (?:recovered|recovering|overdoing)|run[- ]down\b|"
+        r"tired all the time|(?:always|constantly) tired", re.I), None),
+    ("energy", re.compile(
+        r"energy availability|\bred-?s\b|under[- ]?fuel\w*|under[- ]?eat\w*|eating enough|"
+        r"(?:los(?:e|ing)|lost|drop(?:ping)?|cut(?:ting)?|shed(?:ding)?) "
+        r"(?:some |a few |a bit of |a little )?(?:weight|fat|pounds|lbs|kilos?|kg)\b|"
+        r"race weight|weight loss|get(?:ting)? lean(?:er)?|\bleaner\b|calorie deficit|"
+        r"cutting calories|\bdieting\b|on a diet|eat(?:ing)? less|libido|sex drive|"
+        r"testosterone|stress fracture|tired all the time|(?:always|constantly) "
+        r"(?:tired|hungry)|(?:no|low) energy\b", re.I), None),
+    ("mental", re.compile(
+        r"nervous\w*|\bnerves\b|anxi\w+|\bscared\b|\bdread\w*|\bmental\w*|mindset|motivat\w+|"
+        r"confiden\w+|self[- ]talk|visuali[sz]\w+|\bmantras?\b|\bpanic\w*|psych\w+|"
+        r"head ?space|can'?t be bothered|stay(?:ing)? focus\w*|concentrat\w+|"
+        r"\bfocus(?:ed|ing)? (?:in|during|on|for) (?:the |my )?(?:race|swim|bike|run)\b|"
+        r"don'?t (?:feel like|want to) (?:train\w*|swim\w*|run\w*|rid\w*)|"
+        r"burn(?:ed|t)? ?out", re.I), None),
     ("strength", re.compile(
         r"strength (?:training |work )?for (?:tri\w*|endurance|running|cycling|swimming)|"
         r"should i (?:still |keep )?lift\w*", re.I), None),
