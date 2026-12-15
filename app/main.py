@@ -90,8 +90,6 @@ def _bootstrap_plan() -> None:
         print(f"[bootstrap] plan seed skipped: {e}")
 
 
-_bootstrap_plan()
-
 
 @app.middleware("http")
 async def _auth_gate(request, call_next):
@@ -196,13 +194,20 @@ def _startup_sync() -> None:
     calendar reconcile from a developer machine — which is precisely how the
     same plan gets written to Google from both here and Fly.
 
-    It never blocks serving: the handler only arms a timer, and the reconcile
-    itself runs on its own thread once the first page load has been answered.
+    It never blocks serving: everything runs on its own thread, and the reconcile
+    waits until the first page load has been answered.
+
+    The plan seed/reconcile runs on that thread too, first, so Google still sees
+    the refreshed plan. It used to run at import, which held the server from
+    listening until a whole block had been rebuilt: on a machine woken by the
+    first request, that was added straight onto the time the page took to open.
     """
-    timer = threading.Timer(STARTUP_SYNC_DELAY_S, _bg_sync)
-    timer.daemon = True
-    timer.name = "startup-calendar-sync"
-    timer.start()
+    def run() -> None:
+        started = time.monotonic()
+        _bootstrap_plan()
+        threading.Event().wait(max(0.0, STARTUP_SYNC_DELAY_S - (time.monotonic() - started)))
+        _bg_sync()
+    threading.Thread(target=run, daemon=True, name="startup-calendar-sync").start()
 
 
 @app.on_event("startup")
@@ -1729,6 +1734,7 @@ def boot_bundle(wait: bool = False, fresh: bool = False, parts: str | None = Non
 
 
 # --- Frontend ----------------------------------------------------------------
+
 @app.get("/")
 def index(request: Request) -> Response:
     # The shell must never be served stale: a cached index.html is how the Mac
