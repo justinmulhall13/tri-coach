@@ -25,7 +25,11 @@ primary_region = 'sjc'
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = 'stop'
+  # 'suspend' freezes the machine with its memory intact, so the next request
+  # resumes a running app in well under a second instead of booting Python.
+  # It costs the same as 'stop' (nothing while idle). Fly falls back to a
+  # normal stop when a suspend is not possible.
+  auto_stop_machines = 'suspend'
   auto_start_machines = true
   min_machines_running = 0
 

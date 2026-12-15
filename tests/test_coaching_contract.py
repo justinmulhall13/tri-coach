@@ -145,6 +145,74 @@ class CoachingContractTests(unittest.TestCase):
         self.assertTrue(strength["calibration_required"])
 
 
+class WeakestLegAndGoalArithmeticTests(unittest.TestCase):
+    _HALF = {
+        "goal": {"target": "sub 5", "split": {"swim": "0:37", "bike": "2:36", "run": "1:39",
+                                              "t1": "0:04"}},
+        "disciplines_and_distances": {"swim_km": 1.9, "bike_km": 90, "run_km": 21.1},
+        "pacing_targets": {"swim_goal_per_100m": "1:57/100m", "run_goal_min_per_km": "4:41",
+                           "bike_hr_bpm": [140, 150]},
+    }
+
+    def test_the_swim_is_the_weakest_leg_whenever_the_event_has_one(self) -> None:
+        self.assertEqual(coaching_contract.weakest_discipline(self._HALF), "swim")
+        marathon = {"disciplines_and_distances": {"run_km": 42.195}}
+        self.assertIsNone(coaching_contract.weakest_discipline(marathon))
+        self.assertIsNone(coaching_contract.weakest_discipline({"disciplines_and_distances": "x"}))
+
+    def test_one_statement_feeds_the_constants_the_context_and_the_prompt(self) -> None:
+        # The run used to be flagged weakest in the constants while the prompt said the swim.
+        self.assertNotIn("weakest_discipline",
+                         coaching_contract.ATHLETE_CONSTANTS.get("run_constraints", {}))
+        context = coaching_contract.athlete_context()
+        self.assertEqual(context["weakest_discipline"], "swim")
+        self.assertTrue(context["swim_constraints"]["weakest_discipline"])
+        prompt = coaching_contract.system_prompt()
+        self.assertIn("Swim: weakest discipline", prompt)
+        self.assertNotIn("Run: weakest discipline", prompt)
+
+    def test_a_run_only_event_has_no_swim_line(self) -> None:
+        marathon = {**coaching_contract.event_context(),
+                    "disciplines_and_distances": {"run_km": 42.195}, "distances": {"run_km": 42.195}}
+        with patch.object(coaching_contract, "event_context", return_value=marathon):
+            self.assertNotIn("weakest_discipline", coaching_contract.athlete_context())
+            self.assertNotIn("Swim: weakest discipline", coaching_contract.system_prompt())
+
+    def test_required_paces_are_the_split_divided_by_the_distance(self) -> None:
+        required = coaching_contract.goal_requirements(self._HALF)
+        legs = required["legs"]
+        self.assertEqual(set(legs), {"swim", "bike", "run"})
+        self.assertEqual(legs["swim"]["required_sec_per_100m"], 116.8)   # 37 min over 19 x 100 m
+        self.assertEqual(legs["swim"]["required_pace_per_100m"], "1:57")  # his own stated target
+        self.assertEqual(legs["swim"]["arithmetic"], "37 min / 19 x 100 m")
+        self.assertEqual(legs["bike"]["required_speed_kmh"], 34.6)
+        self.assertEqual(legs["bike"]["stated_hr_bpm"], [140, 150])
+        self.assertEqual(legs["run"]["required_sec_per_km"], 281.5)
+        self.assertEqual(legs["run"]["required_pace_per_km"], "4:41")
+        self.assertEqual(required["target"], "sub 5")
+        self.assertIn("arithmetic", required["provenance"])
+
+    def test_a_stated_target_far_from_the_split_does_not_replace_the_arithmetic(self) -> None:
+        profile = {**self._HALF, "pacing_targets": {"swim_goal_per_100m": "2:10/100m"}}
+        swim = coaching_contract.goal_requirements(profile)["legs"]["swim"]
+        self.assertEqual(swim["required_pace_per_100m"], "1:56")   # rounded down: it makes the split
+
+    def test_a_leg_needs_both_its_split_and_its_distance(self) -> None:
+        no_bike = {"goal": {"split": {"swim": "0:37", "bike": "soon", "run": "1:39:30"}},
+                   "disciplines_and_distances": {"swim_km": 1.9, "bike_km": 90}}
+        legs = coaching_contract.goal_requirements(no_bike)["legs"]
+        self.assertEqual(set(legs), {"swim"})
+        self.assertIsNone(coaching_contract.goal_requirements(
+            {"goal": {"target": "finish"}, "disciplines_and_distances": {"run_km": 42.2}}))
+        self.assertIsNone(coaching_contract.goal_requirements({"goal": "finish"}))
+
+    def test_split_clock_parsing(self) -> None:
+        self.assertEqual(coaching_contract._split_minutes("0:37"), 37)
+        self.assertEqual(coaching_contract._split_minutes("1:39:30"), 99.5)
+        for bad in ("", "37", "a:b", "0:00", None):
+            self.assertIsNone(coaching_contract._split_minutes(bad), bad)
+
+
 class FuelingContractTests(unittest.TestCase):
     def test_sport_food_wording_routes_to_fueling_context(self) -> None:
         self.assertTrue(fueling_reference.is_fueling_query("What should I eat on the bike?"))

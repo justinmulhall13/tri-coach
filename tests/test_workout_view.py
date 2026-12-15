@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import pathlib
+import re
 import time
 import unittest
 from unittest.mock import patch
@@ -448,11 +449,22 @@ class SheetPage(unittest.TestCase):
         for gone in ("f.recipe", "f.arithmetic", "f.caffeine", "f.assumptions", "show(f.note||"):
             self.assertNotIn(gone, fuel, gone)
 
-    def test_chart_is_grey_ramp_only(self) -> None:
+    def test_chart_takes_its_sport_colour_from_the_tokens(self) -> None:
         start = self.html.index("/* Workout sheet.")
         block = self.html[start:self.html.index(".wo-sched{", start)]
+        # No colour is written here: the sheet reads the sport's token, so the
+        # chart follows the theme and the one-colour-per-sport rule.
         self.assertNotRegex(block, r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(")
         self.assertNotIn("background:var(--ink)", block)
+        self.assertIn(".wo-chart rect.b{transition:opacity .18s;fill:var(--sport-line,var(--g2));}", block)
+        # Effort is a shade of that one colour: five steps, hardest solid.
+        steps = re.findall(r"\.wo-chart \.lv([1-5])\{fill-opacity:([0-9.]+);\}", block)
+        self.assertEqual([n for n, _ in steps], ["1", "2", "3", "4", "5"])
+        shades = [float(v) for _, v in steps]
+        self.assertEqual(shades, sorted(shades))
+        self.assertEqual(shades[-1], 1.0)
+        self.assertGreaterEqual(shades[0], 0.4)
+        self.assertIn('setSport($("wo-chart"),x.disc);', self.html)
 
 
 class FuelMix(_Fixture):

@@ -24,27 +24,34 @@ ATL_TC = 7
 _CTL_K = 1 - math.exp(-1 / CTL_TC)
 _ATL_K = 1 - math.exp(-1 / ATL_TC)
 
-# Pull well beyond the chart window so CTL/ATL are warmed up by the time the
-# visible series starts.
-_HISTORY_DAYS = 120
+# The model starts from zero, so it has to run for a while before the chart
+# begins or the first weeks read as a fitness build that never happened. After
+# four time constants the starting error is under 2% of itself, which is the
+# warm-up every chart length gets: a 90-day chart pulls 258 days, a 180-day
+# chart 348.
+WARMUP_DAYS = 4 * CTL_TC
+MIN_DAYS = 7
+MAX_DAYS = 365
 
 
-def _daily_load(days: int) -> dict[str, float]:
-    """Map ISO date -> summed activity training load over the window."""
-    c = garmin_source.get_client()
-    raw = garmin_source._safe(lambda: c.get_activities(0, 300)) or []
-    cutoff = (config.local_today() - datetime.timedelta(days=days)).isoformat()
+def history_days(days: int) -> int:
+    """How far back the load history must reach for a `days`-long chart."""
+    return int(days) + WARMUP_DAYS
+
+
+def _daily_load(days: int) -> tuple[dict[str, float], dict[str, Any]]:
+    """ISO date -> summed activity training load over the window, and how far the pull reached."""
+    history = garmin_source.activity_history(days)
     out: dict[str, float] = {}
-    for a in raw:
-        if not isinstance(a, dict):
-            continue
+    for a in history["activities"]:
         d = (a.get("startTimeLocal") or "")[:10]
-        if not d or d < cutoff:
+        if not d:
             continue
         load = a.get("activityTrainingLoad")
-        if isinstance(load, (int, float)) and load > 0:
+        if isinstance(load, (int, float)) and not isinstance(load, bool) and load > 0:
             out[d] = out.get(d, 0.0) + float(load)
-    return out
+    return out, {"from": history["from"], "oldest_fetched": history["oldest_fetched"],
+                 "complete": history["complete"]}
 
 
 def _interpret(tsb: float, days_left: int | None) -> dict[str, str]:
@@ -65,12 +72,24 @@ def _interpret(tsb: float, days_left: int | None) -> dict[str, str]:
 
 
 def get_pmc(days: int = 90) -> dict[str, Any]:
-    """CTL/ATL/TSB series for the last `days`, plus today's values + read."""
-    loads = _daily_load(_HISTORY_DAYS)
+    """CTL/ATL/TSB series for the last `days`, plus today's values + read.
+
+    `days` is held to 7..365. The series is always `days + 1` points, the first
+    one already warmed up (see `WARMUP_DAYS`). `history` says how far back the
+    load data reached; `complete: false` means Garmin's list ran short of the
+    warm-up and the early points lean low.
+    """
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = 90
+    days = max(MIN_DAYS, min(days, MAX_DAYS))
+    lookback = history_days(days)
+    loads, reach = _daily_load(lookback)
     if not loads:
         return {"error": "no activity training-load data available yet"}
 
-    start = config.local_today() - datetime.timedelta(days=_HISTORY_DAYS)
+    start = config.local_today() - datetime.timedelta(days=lookback)
     today = config.local_today()
     ctl = atl = 0.0
     series: list[dict[str, Any]] = []
@@ -101,4 +120,5 @@ def get_pmc(days: int = 90) -> dict[str, Any]:
         "current": {"ctl": cur["ctl"], "atl": cur["atl"], "tsb": cur["tsb"], "ramp_7d": ramp},
         "interpretation": _interpret(cur["tsb"], race.get("days_remaining")),
         "labels": {"ctl": "Fitness", "atl": "Fatigue", "tsb": "Form"},
+        "history": {"warmup_days": WARMUP_DAYS, "lookback_days": lookback, **reach},
     }
