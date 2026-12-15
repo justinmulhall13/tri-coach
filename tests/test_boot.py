@@ -197,9 +197,21 @@ class BundleTests(_Base):
 
     def test_one_build_asks_each_source_once(self) -> None:
         boot.bundle()
-        self.assertEqual(self.src.calls, {name: 1 for name in (
+        calls = dict(self.src.calls)
+        # Today's session is local (the plan): built once with the bundle and
+        # worked out again for the answer, so a plan edit shows at once.
+        self.assertEqual(calls.pop("suggestion"), 2)
+        self.assertEqual(calls, {name: 1 for name in (
             "readiness", "load", "training_load", "fitness", "fitness_age", "pmc",
-            "suggestion", "rings", "nudges", "insights", "compliance", "health")})
+            "rings", "nudges", "insights", "compliance", "health")})
+
+    def test_a_fresh_bundle_still_shows_a_plan_edit_at_once(self) -> None:
+        boot.bundle()
+        before = self.src.calls["suggestion"]
+        out = boot.bundle()   # under a minute old: served as it is, no Garmin
+        self.assertFalse(out["stale"])
+        self.assertEqual(self.src.calls["suggestion"], before + 1)
+        self.assertEqual(self.src.calls["readiness"], 1)
 
     def test_signals_reuse_what_the_build_already_read(self) -> None:
         boot.bundle()
