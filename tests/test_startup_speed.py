@@ -85,18 +85,74 @@ class PageBootTests(unittest.TestCase):
         body = PAGE[PAGE.index("async function openActivity("):]
         self.assertLess(body.index("await loadLeaflet()"), body.index("L.map("))
 
+    def _body(self, head: str) -> str:
+        body = PAGE[PAGE.index(head):]
+        return body[:body.index("\n}\n")]
+
     def test_today_draws_each_card_as_its_answer_arrives(self) -> None:
-        body = PAGE[PAGE.index("async function loadDashboard()"):]
-        body = body[:body.index("\n}\n")]
-        # No single gate over the six core requests before the first render.
+        # The fallback for a server without /api/boot: one request per card,
+        # with no single gate over the six core requests before the first render.
+        body = self._body("async function loadDashboardEach(")
         self.assertNotRegex(body, r"const \[race, rd, sug, load, planResp, health\]\s*=\s*await")
-        self.assertIn("paintDashSnap()", body)
         self.assertIn("pSug.then(", body)
+
+    def test_today_opens_from_one_boot_request_then_swaps_in_fresh(self) -> None:
+        body = self._body("async function loadDashboard(")
+        self.assertIn("paintDashSnap()", body)
+        # The first answer is the stored bundle and never waits on Garmin.
+        self.assertLess(body.index('"/api/boot"'), body.index('"/api/boot?wait=1"'))
+        self.assertIn("drawBoot(b, !b.stale, keep)", body)
+        self.assertIn("loadDashboardEach(keep)", body)
+        # The Refresh button asks for a real refresh, not the stored copy.
+        self.assertIn('$("refresh").onclick=()=>loadDashboard({fresh:true});', PAGE)
+
+    def test_a_stored_answer_does_not_draw_errors_over_good_cards(self) -> None:
+        body = self._body("function drawBoot(")
+        self.assertIn("const use=v=>v!=null&&(final||!v.error);", body)
+
+    def test_the_race_card_reads_the_block_start_from_the_plan_summary(self) -> None:
+        # /api/boot sends a window of the plan, which starts last week, not on
+        # the block's first day.
+        body = self._body("function renderRaceCard(")
+        self.assertIn("planResp.first_date", body)
 
     def test_the_saved_today_is_only_used_on_the_same_day(self) -> None:
         body = PAGE[PAGE.index("function paintDashSnap()"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("s.day!==localToday()", body)
+
+
+class ShellCacheTests(unittest.TestCase):
+    SW = (ROOT / "static" / "sw.js").read_text()
+
+    def test_the_worker_is_registered_on_every_device(self) -> None:
+        # Not only where push exists: the Mac app and older phones open fast too.
+        tail = PAGE[PAGE.index("const _bootAt=Date.now()"):PAGE.index("initPush();\nsetupCoachVoice();")]
+        self.assertIn('navigator.serviceWorker.register("/sw.js")', tail)
+        self.assertNotIn("PushManager", tail)
+
+    def test_only_the_shell_is_served_from_the_cache(self) -> None:
+        self.assertIn('req.mode !== "navigate"', self.SW)
+        self.assertIn('url.pathname === "/"', self.SW)
+        self.assertNotIn("/api/", self.SW.split("self.addEventListener(\"push\"")[0]
+                         .replace("every /api/ request still goes to the server", ""))
+
+    def test_the_cached_shell_is_answered_first_and_refreshed_behind_it(self) -> None:
+        handler = self.SW[self.SW.index('self.addEventListener("fetch"'):]
+        handler = handler[:handler.index("\n});\n")]
+        self.assertLess(handler.index("refreshShell(cache, cached)"), handler.index("return cached;"))
+        self.assertIn("event.waitUntil(fresh", handler)
+
+    def test_a_proxy_error_page_is_never_kept(self) -> None:
+        body = self.SW[self.SW.index("function isGoodShell"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("res.status === 200", body)
+        self.assertIn("text/html", body)
+
+    def test_a_new_deploy_reaches_the_page(self) -> None:
+        self.assertIn('tellPages({ type: "shell-updated" })', self.SW)
+        self.assertIn('e.data.type!=="shell-updated"', PAGE)
+        self.assertIn("location.reload()", PAGE[PAGE.index('e.data.type!=="shell-updated"'):][:300])
 
 
 class FlyConfigTests(unittest.TestCase):
