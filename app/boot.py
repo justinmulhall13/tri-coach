@@ -469,15 +469,17 @@ def _answer(snapshot: dict[str, Any], *, stale: bool, parts: set[str] | None) ->
                 if name in DAY_SCOPED and held.get(name) is not None:
                     held[name] = None
                     pending.append(name)
-        # Today's session comes from the plan, which is local: work it out again
-        # from the stored inputs so a plan edit or a new day shows at once.
-        try:
-            readiness = (held.get("readiness") if same_day else None) or {
-                "error": f"last synced {snapshot.get('date')}"}
-            load = held.get("load") if isinstance(held.get("load"), dict) else {"activities": []}
-            held["suggestion"] = suggest.todays_suggestion(readiness, load)
-        except Exception:  # noqa: BLE001 - keep the stored one
-            pass
+    # Today's session comes from the plan, which is local: work it out again
+    # from the stored inputs so a plan edit or a new day shows at once. This
+    # holds for a fresh bundle too: a Coach change made a few seconds after the
+    # last build must not show the old session for the rest of the minute.
+    try:
+        readiness = (held.get("readiness") if same_day else None) or {
+            "error": f"last synced {snapshot.get('date')}"}
+        load = held.get("load") if isinstance(held.get("load"), dict) else {"activities": []}
+        held["suggestion"] = suggest.todays_suggestion(readiness, load)
+    except Exception:  # noqa: BLE001 - keep the stored one
+        pass
     try:
         built = datetime.datetime.fromisoformat(str(snapshot.get("as_of")))
         age_s = max(0, int((config.local_now() - built).total_seconds()))

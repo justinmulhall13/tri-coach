@@ -2761,11 +2761,60 @@ function paintDashSnap(){
     if(ok(s.rings)){ _lastRings=s.rings; renderRings(s.rings); renderReadyCard(s.rings, _lastReadiness); }
   }catch(e){ /* a stale shape from an older page: fresh data follows */ }
 }
-async function loadDashboard(){
+// Today in one request. /api/boot answers at once from the last bundle the
+// server built (kept in its database, so it survives a machine that was asleep),
+// marked `stale`, and refreshes from Garmin behind it; the second request waits
+// for that refresh and swaps the fresh numbers in. A part from another day that
+// would be wrong today (readiness, rings) comes back null and is left alone.
+function _activityChanged(load){
+  return !!(_lastLoad&&load&&load.activity_revision&&_lastLoad.activity_revision
+    && load.activity_revision!==_lastLoad.activity_revision);
+}
+function drawBoot(b, final, keep){
+  // A first, stored answer only draws what it has; errors wait for the fresh one.
+  const use=v=>v!=null&&(final||!v.error);
+  const ok=v=>v&&!v.error;
+  if(use(b.race)){ keep("race",b.race); renderRace(b.race); }
+  if(use(b.plan)){ keep("plan",b.plan); renderPlan(b.plan); }
+  if(ok(b.race)&&ok(b.plan)) renderRaceCard(b.race, b.plan);
+  if(use(b.suggestion)){ keep("sug",b.suggestion); renderWorkout(b.suggestion); }
+  if(use(b.readiness)){ keep("rd",b.readiness); _lastReadiness=b.readiness; }
+  if(use(b.load)){
+    const load=b.load, changed=_activityChanged(load);
+    keep("load",load); renderActivities(load); _lastLoad=load;
+    if(changed){ _statsLoaded=false; if(_currentView==="stats") loadStats(); }
+  }
+  if(use(b.health)) renderBanners(b.health);
+  if(ok(b.rings)){ keep("rings",b.rings); _lastRings=b.rings; }
+  if(ok(b.pmc)) _lastTSB=(b.pmc.current&&b.pmc.current.tsb);
+  if(ok(b.rings)){ renderRings(b.rings); renderReadyCard(b.rings, _lastReadiness); }
+  else if(_lastRings&&use(b.readiness)) renderReadyCard(_lastRings, _lastReadiness);
+  if(use(b.insights)) renderInsights(b.insights);
+  if(use(b.fitness_age)) renderFitnessAge(b.fitness_age);
+  if(use(b.nudges)) renderNudges(b.nudges);
+}
+async function loadDashboard(opts){
+  const fresh=!!(opts&&opts.fresh===true);
   $("refresh").disabled=true; $("refresh").classList.add("spinning");
   if(!_dashBooted){ _dashBooted=true; paintDashSnap(); }
   const keep=(k,v)=>{ if(v&&!v.error) saveDashSnap({[k]:v}); return v; };
   try{
+    let b=null;
+    try{ b=await j(fresh?"/api/boot?fresh=1":"/api/boot"); }
+    catch(e){ if(e.message==="unauthorized") throw e; b=null; }
+    if(!b||b.error||typeof b.stale!=="boolean"){ await loadDashboardEach(keep); return; }
+    drawBoot(b, !b.stale, keep);
+    if(b.stale){
+      const f=await j("/api/boot?wait=1");
+      if(f&&!f.error&&typeof f.stale==="boolean") drawBoot(f, true, keep);
+    }
+  }catch(e){ banner(`<span class="err">Failed to load: ${show(e.message)}</span>`); }
+  finally{ $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
+}
+// One request per card. Used when the server has no /api/boot (an older
+// deploy) or that answer failed.
+async function loadDashboardEach(keep){
+  {
     const pRace=j("/api/race"), pRd=j("/api/readiness"), pSug=j("/api/suggestion"),
           pLoad=j("/api/load?days=14"), pPlan=j("/api/plan"), pHealth=j("/api/health");
     // These each make extra Garmin calls; start them now, alongside the core.
@@ -2798,8 +2847,7 @@ async function loadDashboard(){
     // Readiness feeds the ready card, so redraw it once that answer is in.
     pRd.then(()=>{ if(_lastRings) renderReadyCard(_lastRings,_lastReadiness); }).catch(()=>{});
     await Promise.all(draws);
-  }catch(e){ banner(`<span class="err">Failed to load: ${show(e.message)}</span>`); }
-  finally{ $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
+  }
 }
 
 // Each tab has a large title that collapses into the bar on scroll, the way a
@@ -2869,7 +2917,7 @@ function renderRaceCard(r, planResp){
   const el=$("racecard"); if(!el||!r||r.error) return;
   const days=r.days_remaining;
   const d=(planResp&&planResp.days)||[];
-  const first=d.length?d[0].date:null, last=d.length?d[d.length-1].date:null;
+  const first=(planResp&&planResp.first_date)||(d.length?d[0].date:null), last=(planResp&&planResp.last_date)||(d.length?d[d.length-1].date:null);
   const fmtD=x=>x?new Date(x+"T00:00:00").toLocaleDateString([], {day:"numeric", month:"short", year:"numeric"}):"";
   // Week N of the block. Derived from days-to-race so it can never contradict the
   // countdown (a "Wk 5 of 8" next to "9 days out" is nonsense).
@@ -5246,7 +5294,7 @@ $("chatinput").addEventListener("input",resizeChatInput);
 $("chatinput").addEventListener("keydown",e=>{
   if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){ e.preventDefault(); send(); }
 });
-$("refresh").onclick=loadDashboard;
+$("refresh").onclick=()=>loadDashboard({fresh:true});
 
 const _viewIndex={dash:0,coach:1,calendar:2,fuel:3,lift:4,stats:5};
 let _lensTimer=0;
@@ -6902,6 +6950,19 @@ async function enablePush(){
     btn.style.display="none";
     toast("Notifications on. Coach will ping you before big days.");
   }catch(e){ toast("Couldn't enable notifications: "+e.message); btn.disabled=false; }
+}
+// The service worker keeps the page shell on the device so the app opens with
+// no network wait. It is registered on every device, push or not. When it finds
+// a newer shell after a deploy, the page reloads into it if nobody has touched
+// the screen yet; otherwise the new version is used on the next open.
+const _bootAt=Date.now(); let _touched=false;
+["pointerdown","keydown"].forEach(t=>window.addEventListener(t,()=>{ _touched=true; },{once:true,passive:true}));
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.addEventListener("message",e=>{
+    if(!e.data||e.data.type!=="shell-updated") return;
+    if(!_touched&&Date.now()-_bootAt<8000&&document.visibilityState==="visible") location.reload();
+  });
+  navigator.serviceWorker.register("/sw.js").catch(()=>{});
 }
 initPush();
 setupCoachVoice();
