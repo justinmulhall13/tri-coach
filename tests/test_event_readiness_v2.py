@@ -321,6 +321,32 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(_score()["coverage"], 1.0)
         self.assertIsNone(_score()["capped_by"])
 
+    def test_an_unmeasured_goal_leg_cannot_read_on_track(self) -> None:
+        # Winter: every ride is on the trainer, so the bike, the leg furthest
+        # from goal, has no evidence. The legs that do have data must not
+        # carry the label to "On track".
+        plan, activities = _block()
+        indoor = [dict(a, type_key="indoor_cycling") if a["sport"] == "bike" else a
+                  for a in activities]
+        result = _score(activities=indoor)
+        capability = result["components"]["capability"]
+        self.assertFalse(capability["legs"]["bike"]["has_data"])
+        self.assertEqual(capability["unmeasured_legs"], ["bike"])
+        self.assertEqual(result["score"], er.UNMEASURED_LEG_CEILING)
+        self.assertEqual(result["capped_by"], "unmeasured_leg")
+        self.assertEqual(result["label"], "Close")
+        self.assertTrue(result["limiter_note"].startswith(
+            "Held to 84: the bike has no recent evidence against goal pace. Bike: "))
+        # A leg with no stated goal is not held against the score.
+        no_bike_goal = {**P703, "goal": {"target": "5:00", "split": {"swim": "0:37",
+                                                                       "run": "1:39"}}}
+        free = _score(activities=indoor, profile=no_bike_goal)
+        self.assertEqual(free["components"]["capability"]["unmeasured_legs"], [])
+        self.assertIsNone(free["capped_by"])
+        self.assertEqual(free["label"], "On track")
+        # And a full read is untouched.
+        self.assertEqual(_score()["components"]["capability"]["unmeasured_legs"], [])
+
     def test_an_older_activity_list_still_proves_what_was_done(self) -> None:
         # Garmin did not answer, so the list is the last good one: it cannot
         # prove a miss, but the long ride in it still happened.

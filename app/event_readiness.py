@@ -339,6 +339,10 @@ ADHERENCE_WEEKS = 4
 # Below this share of the weight with data, the score is held to
 # ``UNVERIFIED_CEILING`` rather than read off one or two parts.
 MIN_COVERAGE = 0.5
+# A goal leg with no evidence is not a leg on pace. While one is unmeasured the
+# score stays just under the "On track" line, so the label cannot claim the
+# goal is in hand on the strength of the legs that happen to have data.
+UNMEASURED_LEG_CEILING = 84
 DURABILITY_WINDOW_DAYS = LONG_RUN_WINDOW_DAYS      # six weeks
 
 # How far off goal pace a leg may be at each point in the block and still be
@@ -776,6 +780,7 @@ def _capability(profile: Any, rows: list[dict[str, Any]], phase: str | None,
     weakest = min(scored, key=lambda leg: leg["score"])
     component["weakest_leg"] = weakest["leg"] if weakest["score"] < 100 else None
     missing = [name for name, leg in legs.items() if not leg["has_data"]]
+    component["unmeasured_legs"] = [name for name in missing if demands.get(name)]
     if weakest["score"] >= 100:
         lead = "Every leg with data is within reach of its goal pace for this point in the block."
     else:
@@ -1006,6 +1011,11 @@ def readiness_v2(*, profile: Any, days_left: Any = None, today: Any = None,
         if live_weight < MIN_COVERAGE - 1e-9 and score > UNVERIFIED_CEILING:
             score = UNVERIFIED_CEILING
             capped_by = "missing_data"
+        unmeasured = (components["capability"].get("unmeasured_legs") or []
+                      if components["capability"]["has_data"] else [])
+        if unmeasured and capped_by is None and score > UNMEASURED_LEG_CEILING:
+            score = UNMEASURED_LEG_CEILING
+            capped_by = "unmeasured_leg"
 
     limiter = None
     scored = [name for name in V2_ORDER if components[name]["has_data"]]
@@ -1021,10 +1031,18 @@ def readiness_v2(*, profile: Any, days_left: Any = None, today: Any = None,
         label = ("Race ready" if score >= 85 and phase in ("peak", "taper", "race") else
                  "On track" if score >= 85 else "Close" if score >= 70 else
                  "Behind" if score >= 50 else "Well behind")
-        if capped_by:
+        if capped_by == "missing_data":
             seen = " and ".join(V2_LABELS[name].lower() for name in scored)
             note = (f"Held to {UNVERIFIED_CEILING}: only {seen} could be scored. "
                     "The rest has no data yet.")
+        elif capped_by == "unmeasured_leg":
+            legs = components["capability"]["legs"]
+            names = components["capability"]["unmeasured_legs"]
+            note = (f"Held to {UNMEASURED_LEG_CEILING}: the "
+                    + " and ".join(names)
+                    + (" has" if len(names) == 1 else " have")
+                    + " no recent evidence against goal pace. "
+                    + legs[names[0]]["sentence"])
         elif limiter:
             note = f"{V2_LABELS[limiter]} is the limiter. {components[limiter]['sentence']}"
         else:
