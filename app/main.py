@@ -9,23 +9,26 @@ Endpoints live now:
   GET /api/fitness-age — Garmin fitness age, or a labelled estimate, plus VO2max standing
   GET /api/calendar   — upcoming events (or a clear 'missing credentials' note)
   GET /api/morning    — combined morning payload (cached)
+  GET /api/boot       — everything Today needs in one answer; last-known data
+                        at once (`stale`), a background refresh behind it
 
 Plan model, coach agent, and frontend come in later stages.
 """
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
-import json
 from typing import Any
 
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.middleware.gzip import GZipMiddleware
 
-from . import (activity_detail, baselines, calendar_agent, calendar_source,
+from . import (activity_detail, assets, baselines, boot, calendar_agent, calendar_source,
                calendar_sync, coach, coaching_contract, config, db, fitness_trend, garmin_personal,
                garmin_source,
                garmin_workout, hevy_actions, hevy_connector, insights, nudges, nutrition, plan, plan_adapt, recipes, workout_view, zones,
@@ -96,6 +99,7 @@ async def _auth_gate(request, call_next):
     The static shell (/, /static, manifest) stays open; it's useless without the
     token, which the page collects and sends on every API call."""
     import hmac
+    _note_resume()
     path = request.url.path
     # The push cron endpoint is called by an external scheduler that won't have the
     # ACCESS_TOKEN — it carries its own PUSH_CRON_KEY, checked inside the handler.
@@ -106,13 +110,44 @@ async def _auth_gate(request, call_next):
         sent = (request.headers.get("authorization", "").removeprefix("Bearer ").strip()
                 or request.headers.get("x-access-token", "").strip())
         if not (sent and hmac.compare_digest(sent, token)):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
-    return await call_next(request)
+            return JSONResponse({"error": "unauthorized"}, status_code=401,
+                                headers={"Cache-Control": "no-store"})
+    response = await call_next(request)
+    if path.startswith("/api/") and "cache-control" not in response.headers:
+        # Live data: a browser or proxy must never answer for the server. A
+        # route that wants something else sets its own header and keeps it.
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 _cache: dict[str, Any] = {"morning": None, "ts": 0.0, "date": None}
 _CACHE_TTL = 300
 _lock = threading.Lock()
 _last_activity_revision: str | None = None
+
+# A suspended machine is frozen mid-flight and thawed by the next request: the
+# process, and every cache in it, survives. Its monotonic clock does not count
+# the time asleep while the wall clock does, so the gap between the two jumps.
+# When it does, everything cached before the sleep is dropped.
+_RESUME_JUMP_S = 30
+_clock_gap: dict[str, float | None] = {"value": None}
+
+
+def _note_resume() -> bool:
+    """Drop in-process caches when the machine has just been resumed."""
+    gap = time.time() - time.monotonic()
+    previous = _clock_gap["value"]
+    _clock_gap["value"] = gap
+    if previous is None or abs(gap - previous) < _RESUME_JUMP_S:
+        return False
+    try:
+        garmin_source.invalidate_read_caches()
+        coach.invalidate_context_cache()
+        boot.mark_stale()
+        with _lock:
+            _cache.update({"morning": None, "ts": 0.0, "date": None})
+    except Exception as exc:  # noqa: BLE001 - never fail a request over cache hygiene
+        print(f"[resume] cache reset skipped: {type(exc).__name__}: {exc}")
+    return True
 
 
 def _observe_activity_revision(payload: dict[str, Any] | None) -> bool:
@@ -129,6 +164,7 @@ def _observe_activity_revision(payload: dict[str, Any] | None) -> bool:
             _cache.update({"morning": None, "ts": 0.0, "date": None})
     if changed:
         coach.invalidate_context_cache()
+        boot.mark_stale()
     return changed
 
 
@@ -143,6 +179,12 @@ def _bg_sync() -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+# A cold machine is started by the request that is waiting for it. The reconcile
+# imports the Google client and talks to Google for seconds, all of it competing
+# with that first page load for one shared CPU, so it waits its turn.
+STARTUP_SYNC_DELAY_S = 20
+
+
 @app.on_event("startup")
 def _startup_sync() -> None:
     """Reconcile once on startup so Google reflects the current plan even if
@@ -153,8 +195,36 @@ def _startup_sync() -> None:
     coverage, and doing this at import meant every test run fired a real
     calendar reconcile from a developer machine — which is precisely how the
     same plan gets written to Google from both here and Fly.
+
+    It never blocks serving: the handler only arms a timer, and the reconcile
+    itself runs on its own thread once the first page load has been answered.
     """
-    _bg_sync()
+    timer = threading.Timer(STARTUP_SYNC_DELAY_S, _bg_sync)
+    timer.daemon = True
+    timer.name = "startup-calendar-sync"
+    timer.start()
+
+
+@app.on_event("startup")
+def _startup_warm() -> None:
+    """Get the first answers ready while the page shell is still on the wire.
+
+    Compresses the shell once, loads the stored Home bundle and starts
+    refreshing it, all on a background thread. `BOOT_WARM=0` switches it off.
+    """
+    if not config.BOOT_WARM:
+        return
+
+    def run() -> None:
+        try:
+            boot.warm()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[boot] warm-up skipped: {type(exc).__name__}: {exc}")
+        try:
+            assets.warm([STATIC_DIR / "index.html", STATIC_DIR / "sw.js"])
+        except Exception as exc:  # noqa: BLE001
+            print(f"[boot] asset warm-up skipped: {type(exc).__name__}: {exc}")
+    threading.Thread(target=run, daemon=True, name="boot-warm").start()
 
 
 @app.get("/api/health")
@@ -173,6 +243,9 @@ def health() -> dict[str, Any]:
             "anthropic_key_present": bool(config.ANTHROPIC_API_KEY)
                 and not config.ANTHROPIC_API_KEY.strip().endswith("..."),
         },
+        "routers": dict(_LANE_ROUTERS),
+        "garmin_read_cache": garmin_source.read_cache_stats(),
+        "shell_version": assets.version(STATIC_DIR / "index.html"),
     }
 
 
@@ -579,20 +652,7 @@ def morning(force: bool = False) -> JSONResponse:
 # --- Training plan ------------------------------------------------------------
 @app.get("/api/plan")
 def get_plan(start: str | None = None, end: str | None = None) -> JSONResponse:
-    days = db.get_plan(start, end)
-    strength_days = (db.get_plan_strength_range(days[0]["date"], days[-1]["date"])
-                     if days else [])
-    secondary_sessions = (db.get_plan_secondary_range(days[0]["date"], days[-1]["date"])
-                          if days else [])
-    by_date: dict[str, list[dict]] = {}
-    for session in secondary_sessions:
-        by_date.setdefault(session["date"], []).append(session)
-    for day in days:
-        day["secondary_sessions"] = by_date.get(day["date"], [])
-    return JSONResponse({
-        "summary": db.plan_summary(), "days": days, "strength_days": strength_days,
-        "secondary_sessions": secondary_sessions,
-    })
+    return JSONResponse(boot.plan_payload(start, end))
 
 
 # NOTE: must be declared BEFORE /api/plan/{date} or the literal segment is
@@ -739,6 +799,25 @@ def lifting_split_reset() -> JSONResponse:
     return JSONResponse({"ok": True, "reset": reset})
 
 
+_HOLD_RE = re.compile(r"^\s*(\d+)(?:\s*-\s*(\d+))?\s*(?:s|sec|secs|second|seconds)\b",
+                      re.I)
+_REPS_AMOUNT_RE = re.compile(
+    r"^\s*\d+(?:\s*-\s*\d+)?\s*(?:s|sec|secs|second|seconds|reps?)?\b[\s,;:.-]*", re.I)
+
+
+def _reps_cue(exercise: dict) -> str:
+    """Words written after the amount ("each side", "per leg"), kept as a note.
+
+    Hevy's set has room for a number only, so the cue would otherwise be lost
+    the first time the routine is mirrored back onto the Lifting tab.
+    """
+    reps = str(exercise.get("reps") or "").strip()
+    if not _REPS_AMOUNT_RE.match(reps):
+        return ""
+    cue = _REPS_AMOUNT_RE.sub("", reps, count=1).strip()
+    return cue[:120] if any(ch.isalpha() for ch in cue) else ""
+
+
 def _reps_to_sets(exercise: dict, count: int) -> list[dict]:
     """Turn "3 x 8-10" into Hevy set objects, with no invented weight.
 
@@ -747,8 +826,13 @@ def _reps_to_sets(exercise: dict, count: int) -> list[dict]:
     """
     import re as _re
     reps = str(exercise.get("reps") or "").strip()
+    # A hold is written in seconds ("30-40 s each side"). Sent as a rep range it
+    # reaches Hevy as 30 to 40 reps of a plank.
+    hold = _HOLD_RE.match(reps)
     match = _re.match(r"^(\d+)\s*-\s*(\d+)", reps)
-    if match:
+    if hold:
+        body = {"duration_seconds": int(hold.group(2) or hold.group(1))}
+    elif match:
         body = {"rep_range": {"start": int(match.group(1)), "end": int(match.group(2))}}
     elif _re.match(r"^\d+$", reps):
         body = {"reps": int(reps)}
@@ -782,6 +866,7 @@ def lifting_split_push(slot: str, body: dict = Body(default={})) -> JSONResponse
             "title": exercise.get("title"),
             "rest_seconds": exercise.get("rest_seconds"),
             "sets": _reps_to_sets(exercise, int(exercise.get("sets") or 3)),
+            **({"notes": _reps_cue(exercise)} if _reps_cue(exercise) else {}),
         } for exercise in day.get("exercises") or []],
     }
     operation_id = str(body.get("operation_id") or
@@ -965,13 +1050,17 @@ def coach_schedule_context(start: str | None = None,
     })
 
 
-def _training_signature() -> str:
+def _training_signature(previous: str | None = None) -> str:
     """Fingerprint only meaningful coaching events, not app opens or clock time.
 
     A new wellness date means the athlete slept; a changed activity set or a new
     completion means training happened or feedback was logged. Keeping the most
     recent event markers independent of "today" prevents a midnight rollover
     from manufacturing an update when nothing actually changed.
+
+    A Garmin pull that fails is not a week with no activities. When the read
+    fails, the activity markers of `previous` (the last stored signature) are
+    carried over, so an outage cannot look like new training and trigger a brief.
     """
     import json
 
@@ -980,8 +1069,9 @@ def _training_signature() -> str:
 
     try:
         acts = garmin_source.get_recent_load(7).get("activities", [])
+        activities_read = True
     except Exception:
-        acts = []
+        acts, activities_read = [], False
     dated = [a for a in acts if a.get("date")]
     latest_activity_date = max((a["date"] for a in dated), default=None)
     latest_activities = sorted(
@@ -989,6 +1079,13 @@ def _training_signature() -> str:
             f"{a.get('sport')}|{a.get('name')}|{a.get('minutes')}|{a.get('km')}")
         for a in dated if a.get("date") == latest_activity_date
     )
+    if not activities_read and previous:
+        try:
+            earlier = json.loads(previous)
+            latest_activity_date = earlier.get("activity_date")
+            latest_activities = list(earlier.get("activity_ids") or [])
+        except (TypeError, ValueError, AttributeError):
+            pass
 
     completions = db.get_completions()
     latest_completion = max(completions, key=lambda c: c.get("id") or 0) if completions else None
@@ -1043,9 +1140,9 @@ def _brief_response(payload: dict[str, Any]) -> JSONResponse:
 def coach_brief(force: bool = False) -> JSONResponse:
     # First call establishes a quiet baseline. Thereafter Steve speaks only when
     # sleep/recovery or completed-training state actually changes (or when forced).
-    sig = _training_signature()
     sig_key = coaching_contract.scoped_meta_key("coach_event_sig")
     previous = db.get_meta(sig_key)
+    sig = _training_signature(previous)
     if previous is None and coaching_contract.event_profile_id() == "t100-vancouver-2026":
         legacy = db.get_meta("coach_event_sig")
         if legacy is not None:
@@ -1435,7 +1532,10 @@ def calendar(days: int = 7, start: str | None = None) -> JSONResponse:
     start_dt = None
     if start:
         try:
-            start_dt = _dt.datetime.combine(_dt.date.fromisoformat(start), _dt.time()).astimezone()
+            # Midnight in the athlete's zone. The server runs on UTC, and a
+            # window cut at UTC midnight loses the last evening of the week.
+            start_dt = _dt.datetime.combine(_dt.date.fromisoformat(start), _dt.time(),
+                                            tzinfo=config.local_tz())
         except ValueError:
             start_dt = None
     data = calendar_source.get_events(start=start_dt, days=days)
@@ -1451,11 +1551,25 @@ def calendar(days: int = 7, start: str | None = None) -> JSONResponse:
         if e.get("_error"):
             continue
         start = e.get("start") or ""
+        end = e.get("end")
+        all_day = bool(e.get("all_day"))
+        end_date = None
+        if all_day and end:
+            # Google's all-day end date is the day after the last day.
+            try:
+                end_date = (_dt.date.fromisoformat(str(end)[:10])
+                            - _dt.timedelta(days=1)).isoformat()
+            except ValueError:
+                end_date = None
+            if end_date and end_date < start[:10]:
+                end_date = start[:10]
         events.append({
             "title": e.get("summary"),
             "date": start[:10],
             "start": e.get("start"),
-            "all_day": bool(e.get("all_day")),
+            "end": end,
+            "end_date": end_date,
+            "all_day": all_day,
             "location": e.get("location"),
         })
     return JSONResponse({"connected": True, "days": days, "events": events})
@@ -1575,36 +1689,147 @@ def fuel(body: dict = Body(default={})) -> JSONResponse:
     return JSONResponse(nutrition.fueling_plan(sess))
 
 
+# --- Home bundle ---------------------------------------------------------------
+def _compliance_week(load: Any = None) -> Any:
+    """This week's plan adherence for the Home bundle, when that module is present."""
+    import importlib
+    try:
+        module = importlib.import_module("app.compliance")
+    except ImportError:
+        return None
+    view = getattr(module, "week_view", None)
+    if not callable(view):
+        return None
+    return view(load=load) if isinstance(load, dict) else view()
+
+
+boot.hooks.update({
+    "observe_load": _observe_activity_revision,
+    "health": health,
+    "compliance": _compliance_week,
+    "shell_version": lambda: assets.version(STATIC_DIR / "index.html"),
+})
+
+
+@app.get("/api/boot")
+def boot_bundle(wait: bool = False, fresh: bool = False, parts: str | None = None) -> JSONResponse:
+    """Everything the Today screen needs, in one response.
+
+    Answers at once with the last known bundle (`stale: true`, `as_of`) and
+    refreshes behind it; `wait=1` holds for the refresh, `fresh=1` also drops the
+    shared Garmin answers first. `parts` is an optional comma-separated subset.
+    """
+    wanted = {name.strip() for name in (parts or "").split(",") if name.strip()} or None
+    try:
+        return JSONResponse(boot.bundle(wait=wait, fresh=fresh, parts=wanted),
+                            headers={"Cache-Control": "no-store"})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=502,
+                            headers={"Cache-Control": "no-store"})
+
+
 # --- Frontend ----------------------------------------------------------------
 @app.get("/")
-def index() -> FileResponse:
-    # The single-page shell must NEVER be cached, or WKWebView (the Mac app) keeps
-    # serving a stale index.html and misses new features (e.g. the Nutrition tab)
-    # while the phone/PWA — which revalidates — shows the update.
-    return FileResponse(STATIC_DIR / "index.html", headers={
-        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-        "Pragma": "no-cache",
-    })
+def index(request: Request) -> Response:
+    # The shell must never be served stale: a cached index.html is how the Mac
+    # app missed new features while the phone showed them. `no-cache` keeps that
+    # promise (the browser must ask every time) without forbidding storage, so
+    # an unchanged shell is answered with a 304 and no body instead of being
+    # sent again in full on every launch.
+    return assets.response(STATIC_DIR / "index.html", request.headers,
+                           cache_control=assets.REVALIDATE,
+                           media_type="text/html; charset=utf-8")
 
 
 @app.get("/sw.js")
-def service_worker() -> FileResponse:
+def service_worker(request: Request) -> Response:
     # Served from root so its scope can control the whole PWA (push + notifications).
-    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript",
-                        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+    return assets.response(STATIC_DIR / "sw.js", request.headers,
+                           cache_control=assets.REVALIDATE,
+                           media_type="application/javascript",
+                           extra_headers={"Service-Worker-Allowed": "/"})
 
 
 @app.get("/manifest.webmanifest")
 def manifest() -> JSONResponse:
+    # Launch colours match the default theme (night sky), so the installed app
+    # does not open on one colour and flip to another.
     return JSONResponse({
         "name": "Training", "short_name": "Training", "start_url": "/",
-        "display": "standalone", "background_color": "#0b0b0b", "theme_color": "#0b0b0b",
+        "display": "standalone", "background_color": "#0A1030", "theme_color": "#0A1030",
         "icons": [{"src": "/static/icon.png", "sizes": "512x512", "type": "image/png",
                    "purpose": "any maskable"}],
-    }, media_type="application/manifest+json")
+    }, media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=3600"})
 
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", assets.static_files(STATIC_DIR), name="static")
+
+
+# --- Routers owned by other modules ---------------------------------------------
+# Each is optional: a module that is missing, or fails to import, is reported in
+# /api/health and the rest of the app starts without it. Every route must live
+# under /api/, which is what puts it behind the access-token gate above.
+_LANE_ROUTER_MODULES = ("routes_compliance", "routes_lifting", "routes_stats")
+_LANE_ROUTERS: dict[str, str] = {}
+
+
+def _include_lane_router(name: str) -> str:
+    import importlib
+    try:
+        module = importlib.import_module(f"{__package__}.{name}")
+    except ImportError as exc:
+        missing = getattr(exc, "name", "") or ""
+        if missing.endswith(name):
+            return "missing"
+        return f"error: {type(exc).__name__}: {exc}"
+    except Exception as exc:  # noqa: BLE001 - a broken module must not stop the app
+        return f"error: {type(exc).__name__}: {exc}"
+    router = getattr(module, "router", None)
+    paths = [getattr(route, "path", "") for route in getattr(router, "routes", [])]
+    if router is None or not paths:
+        return "error: no router"
+    if all(path.startswith("/api/") for path in paths):
+        app.include_router(router)
+    elif not any(path.startswith("/api") for path in paths):
+        app.include_router(router, prefix="/api")
+    else:
+        return "error: routes outside /api are not served"
+    return "ok"
+
+
+for _name in _LANE_ROUTER_MODULES:
+    _LANE_ROUTERS[_name] = _include_lane_router(_name)
+    if _LANE_ROUTERS[_name].startswith("error"):
+        print(f"[routers] {_name}: {_LANE_ROUTERS[_name]}")
+
+
+# Paths whose replies are sent line by line as they are produced. A compressor
+# would hold the lines back until it had a full block, so these are left alone.
+UNCOMPRESSED_PATHS = frozenset({"/api/coach/chat/stream"})
+
+
+class _CompressResponses:
+    """gzip JSON and text on the way out, once.
+
+    The shell and static text arrive already compressed (`assets`) and pass
+    through untouched, as does anything under 1 KB. Streams are skipped by path,
+    which works on every Starlette version.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=5)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and scope.get("path") not in UNCOMPRESSED_PATHS:
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+# Added last so it wraps everything, including the access gate's own replies.
+app.add_middleware(_CompressResponses)
 
 
 if __name__ == "__main__":

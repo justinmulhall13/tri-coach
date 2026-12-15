@@ -100,6 +100,9 @@ class AutoApplyTests(unittest.TestCase):
             {"date": "2026-08-19", "title": "Threshold run", "discipline": "run",
              "duration_min": 50, "intensity": "threshold", "tsb_target": 10, "is_rest": 0,
              "why": "Moved from Tue.", "start_time": "17:30",
+             # An explicit empty list is the coach clearing the day's other
+             # sessions. Leaving the key out keeps them (see the next test).
+             "secondary_sessions": [],
              "structure": {"warmup": "15 easy", "main": "3x8 min threshold", "cooldown": "10 easy"}},
         ]
         result = coach._finish_chat("Swap Tue and Wed", "2026-08-17",

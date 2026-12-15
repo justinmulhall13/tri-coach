@@ -13,6 +13,12 @@ TODAY = D(2026, 11, 9)          # a Monday
 RACE = D(2027, 5, 30)           # a Sunday
 
 TOPIC_FIELDS = {"title", "evidence", "pros", "research", "for_him", "do_not"}
+# The 14 topics of the 2026-11 review and the 13 the 2026-12 review added.
+TOPICS_2026_11 = {"intensity", "swim", "bike", "run", "brick", "fuel", "heat", "supplements",
+                  "sleep", "alcohol", "taper", "race", "recovery", "strength"}
+TOPICS_2026_12 = {"testing", "periodisation", "illness", "travel", "open_water", "bike_setup",
+                  "race_week", "transitions", "contingency", "victoria", "monitoring", "energy",
+                  "mental"}
 
 
 def row(date: str, discipline: str, title: str, minutes: int = 60, intensity: str = "",
@@ -29,7 +35,8 @@ def check(text: str, *, today: datetime.date = TODAY, plan=(), phase: str | None
 
 class ReferenceTests(unittest.TestCase):
     def test_every_topic_carries_the_same_six_parts(self) -> None:
-        self.assertEqual(len(tk.TOPICS), 14)
+        self.assertEqual(set(tk.TOPICS), TOPICS_2026_11 | TOPICS_2026_12)
+        self.assertEqual(len(tk.TOPICS), 27)
         for key, topic in tk.TOPICS.items():
             self.assertEqual(set(topic), TOPIC_FIELDS, key)
             self.assertTrue(topic["title"] and topic["evidence"], key)
@@ -717,14 +724,16 @@ class ReviewedDefectTests(unittest.TestCase):
         self.assertIn("heavy lower-body", strength)
         self.assertIn("swim days", strength)
         self.assertIn("Never put a heavy lower-body day on the long run", coach._SYSTEM)
-        illness = " ".join(tk.TOPICS["recovery"]["pros"])
+        # The illness rule moved to its own topic in the 2026-12 review.
+        illness = " ".join(tk.TOPICS["illness"]["pros"])
         self.assertIn("head cold", illness)
         self.assertIn("stop the session", illness)
+        self.assertNotIn("head cold", " ".join(tk.TOPICS["recovery"]["pros"]))
         self.assertNotIn("real pain or illness, which stops the session", coach._SYSTEM)
         self.assertIn("head cold", coach._SYSTEM)
         self.assertIn("fever, chest symptoms or body aches", coach._SYSTEM)
         self.assertEqual(tk.topics_for("should I still lift during the build"), ["strength"])
-        self.assertEqual(tk.topics_for("I have a cold, can I still do my easy run"), ["recovery"])
+        self.assertEqual(tk.topics_for("I have a cold, can I still do my easy run"), ["illness"])
 
     def test_the_prompt_tells_the_model_what_an_unclear_night_means(self) -> None:
         self.assertIn("`night_unclear`", coach._SYSTEM)

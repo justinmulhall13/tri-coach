@@ -443,7 +443,11 @@ class GetClientTests(_Base):
         self.assertEqual(r["training_readiness"]["score"], 78)      # garminconnect
         self.assertEqual(r["sleep"]["hours"], 7.5)                   # official from here down
         self.assertEqual(r["sleep"]["score"], 84)
-        self.assertEqual(r["hrv"], {"last_night_ms": 71, "weekly_ms": 68, "status": "BALANCED"})
+        self.assertEqual({k: r["hrv"][k] for k in ("last_night_ms", "weekly_ms", "status")},
+                         {"last_night_ms": 71, "weekly_ms": 68, "status": "BALANCED"})
+        # Last night's value closes the 7-day series without another Garmin call.
+        self.assertEqual(r["hrv"]["series_7d"][-1], {"date": _DAY, "hrv_ms": 71})
+        self.assertEqual(len(r["hrv"]["series_7d"]), 7)
         self.assertEqual(r["body_battery"]["current"], 74)
         self.assertEqual(r["body_battery"]["charged"], 62)
         self.assertEqual(r["resting_hr_bpm"], 47)
