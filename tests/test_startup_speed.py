@@ -106,6 +106,17 @@ class PageBootTests(unittest.TestCase):
         # The Refresh button asks for a real refresh, not the stored copy.
         self.assertIn('$("refresh").onclick=()=>loadDashboard({fresh:true});', PAGE)
 
+    def test_the_rings_never_stay_as_empty_cards(self) -> None:
+        # On the first open of a day the stored bundle withholds sleep and
+        # recovery, and one 25 s wait can run out before Garmin answers. The
+        # cards used to stay blank until the next focus.
+        body = self._body("async function loadDashboard(")
+        self.assertIn("showRingsWaiting()", body)
+        self.assertIn("!f.stale||!f.refreshing", body)
+        self.assertIn('j("/api/rings")', body)
+        self.assertIn("showRingsWaiting(true)", body)
+        self.assertIn("function showRingsWaiting(failed)", PAGE)
+
     def test_a_stored_answer_does_not_draw_errors_over_good_cards(self) -> None:
         body = self._body("function drawBoot(")
         self.assertIn("const use=v=>v!=null&&(final||!v.error);", body)

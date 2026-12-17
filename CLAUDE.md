@@ -1131,3 +1131,17 @@ The athlete said the app took a long time to open. Measured causes and fixes:
   from memory instead of booting. Takes effect on the next `fly deploy`.
 
 Tests: `tests/test_startup_speed.py`.
+
+## Session 2026-12-16 — blank rings on the first open of a day
+
+Justin opened the Mac app in the evening and the rings card and the recovery card
+were empty boxes for a while. Cause: on the first open of a day the stored
+`/api/boot` bundle withholds day-scoped parts (rings, readiness), the device's
+Today snapshot is from yesterday so it is not painted, and `/api/boot?wait=1`
+holds only 25 s. When Garmin was slower than that (machine just resumed), the
+wait came back still stale with `rings: null`, `drawBoot` drew nothing for
+them, and nothing asked again until the 240 s soft refresh or a refocus. Not the
+service worker. Now `loadDashboard` shows a "Getting today's sleep and recovery
+from Garmin" placeholder (`showRingsWaiting`), repeats the wait up to three times
+while the server is still refreshing, then falls back to `/api/rings`, and only
+then says Garmin has not answered. Pinned in `tests/test_startup_speed.py`.
