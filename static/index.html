@@ -1430,6 +1430,7 @@
   .sm-side{width:100%;min-width:0;}
   .sm-h{display:none;}
   .sm-rows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;}
+  .sm-wait{grid-column:1/-1;margin:0;font-size:14px;line-height:1.4;color:var(--ink2);}
   .sm-row{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0;padding:11px 12px 12px;text-align:left;font-weight:400;
     border-radius:var(--r-md);background:var(--raise);border:1.5px solid var(--card-edge);box-shadow:inset 0 1px 0 var(--glass-edge);color:var(--ink);}
   .sm-row:active{transform:scale(.97);}
@@ -2877,12 +2878,41 @@ async function loadDashboard(opts){
     catch(e){ if(e.message==="unauthorized") throw e; b=null; }
     if(!b||b.error||typeof b.stale!=="boolean"){ await loadDashboardEach(keep); return; }
     drawBoot(b, !b.stale, keep);
+    if(!_lastRings) showRingsWaiting();
     if(b.stale){
-      const f=await j("/api/boot?wait=1");
-      if(f&&!f.error&&typeof f.stale==="boolean") drawBoot(f, true, keep);
+      // The server holds each wait for up to 25 s. On the first open of a day
+      // the stored bundle has no sleep or recovery (those belong to the day they
+      // were read), and a machine just woken can take longer than one wait to
+      // hear from Garmin. Ask again while it is still refreshing rather than
+      // leave those cards empty until the next focus.
+      for(let tries=0; tries<3; tries++){
+        const f=await j("/api/boot?wait=1");
+        if(!f||f.error||typeof f.stale!=="boolean") break;
+        drawBoot(f, true, keep);
+        if(!f.stale||!f.refreshing) break;
+      }
+    }
+    if(!_lastRings){
+      const rg=await j("/api/rings").catch(()=>null);
+      if(rg&&!rg.error){ keep("rings",rg); _lastRings=rg; renderRings(rg); renderReadyCard(rg, _lastReadiness); }
+      else showRingsWaiting(true);
     }
   }catch(e){ banner(`<span class="err">Failed to load: ${show(e.message)}</span>`); }
   finally{ $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
+}
+// Sleep, recovery and training are read from Garmin each morning, so on the
+// first open of a day there is nothing to draw until Garmin answers. Say so in
+// those two cards instead of showing empty boxes. Drawn only while no rings have
+// arrived; renderRings replaces it.
+function showRingsWaiting(failed){
+  const ring=$("sm-ring"), rows=$("sm-rows"), ready=$("readycard");
+  const msg=failed?"Garmin has not answered yet. Pull down or press refresh to try again."
+    :"Getting today's sleep and recovery from Garmin.";
+  if(ring){ $("tri-card").style.display="";
+    ring.innerHTML=`${triRingSVG([null,null,null],240)}<span class="sm-mid"><b>—</b><em>Today</em></span>`; }
+  if(rows) rows.innerHTML=`<p class="sm-wait">${esc(msg)}</p>`;
+  if(ready) ready.innerHTML=`<p class="sm-wait">${failed?"No readiness from Garmin yet.":"Waiting for today's readiness from Garmin."}</p>`;
+  if($("ringbank")) $("ringbank").style.display="none";
 }
 // One request per card. Used when the server has no /api/boot (an older
 // deploy) or that answer failed.
