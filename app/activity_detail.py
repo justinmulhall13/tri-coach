@@ -30,7 +30,77 @@ def _mps_to_pace(mps: float | None) -> str | None:
     return f"{int(s // 60)}:{int(s % 60):02d}"
 
 
+def _strava_detail(activity_id: int) -> dict[str, Any]:
+    """The same sheet for a Strava-only session (negative id = minus the Strava id)."""
+    from . import strava_source
+    sid = -int(activity_id)
+    raw = _safe(lambda: strava_source.activity(sid)) or {}
+    shaped = strava_source.to_garmin_shape(raw) or {}
+    tk = ((shaped.get("activityType") or {}).get("typeKey")) or ""
+    sport = garmin_source._bucket(tk, raw.get("name"))
+    dist_m = raw.get("distance") or 0
+    dur_s = raw.get("moving_time") or raw.get("elapsed_time") or 0
+    watts = raw.get("device_watts")
+    stats = {
+        "name": raw.get("name") or "Activity",
+        "sport": sport, "type_key": tk,
+        "date": str(raw.get("start_date_local") or "")[:16].replace("T", " "),
+        "distance_km": round(dist_m / 1000, 2) if dist_m else None,
+        "duration_min": round(dur_s / 60, 1) if dur_s else None,
+        "pace_min_km": _mps_to_pace(raw.get("average_speed")),
+        "speed_kmh": round((raw.get("average_speed") or 0) * 3.6, 1) or None,
+        "hr_avg": _r(raw.get("average_heartrate")) if raw.get("has_heartrate") else None,
+        "hr_max": _r(raw.get("max_heartrate")) if raw.get("has_heartrate") else None,
+        "avg_power_w": _r(raw.get("average_watts")) if watts else None,
+        "max_power_w": _r(raw.get("max_watts")) if watts else None,
+        "norm_power_w": _r(raw.get("weighted_average_watts")) if watts else None,
+        "cadence": _r(raw.get("average_cadence")),
+        "elev_gain_m": _r(raw.get("total_elevation_gain")), "elev_loss_m": None,
+        "calories": _r(raw.get("calories")),
+        "training_load": None, "aerobic_te": None, "anaerobic_te": None,
+        "avg_stroke_dist_m": None, "strokes": None,
+        "provider": "Strava",
+    }
+    route = strava_source.route(raw) if raw else []
+    st = _safe(lambda: strava_source.streams(sid)) or {}
+    series: dict[str, list] = {}
+    if st.get("distance"):
+        series["dist_km"] = [round((v or 0) / 1000, 2) for v in st["distance"]]
+    if st.get("heartrate"):
+        series["hr"] = st["heartrate"]
+    if st.get("velocity_smooth"):
+        series["speed_kmh"] = [round((v or 0) * 3.6, 1) for v in st["velocity_smooth"]]
+        if sport == "run":
+            series["pace"] = [_mps_to_pace(v) for v in st["velocity_smooth"]]
+    if watts and st.get("watts"):
+        series["power"] = st["watts"]
+    if st.get("altitude"):
+        series["elev"] = st["altitude"]
+    laps_out = []
+    for i, lap in enumerate(raw.get("laps") or [], 1):
+        if not isinstance(lap, dict):
+            continue
+        laps_out.append({
+            "n": i,
+            "km": round((lap.get("distance") or 0) / 1000, 2),
+            "min": round((lap.get("moving_time") or lap.get("elapsed_time") or 0) / 60, 2),
+            "pace": _mps_to_pace(lap.get("average_speed")),
+            "hr": _r(lap.get("average_heartrate")),
+            "power": _r(lap.get("average_watts")) if watts else None,
+            "elev_gain": _r(lap.get("total_elevation_gain")),
+        })
+    out = {"activity_id": activity_id, "provider": "Strava", "stats": stats, "route": route,
+           "series": series, "splits": laps_out,
+           "decoupling": _decoupling(series, sport),
+           "best_efforts": _best_efforts(series, sport, (stats.get("duration_min") or 0) * 60)}
+    if not raw:
+        out["error"] = "Strava did not answer for this activity"
+    return out
+
+
 def get_detail(activity_id: int) -> dict[str, Any]:
+    if int(activity_id) < 0:
+        return _strava_detail(activity_id)
     c = garmin_source.get_client()
     raw = _safe(lambda: c.get_activity(activity_id)) or {}
     summ = raw.get("summaryDTO") or {}
@@ -224,8 +294,10 @@ def analyze(activity_id: int) -> dict[str, Any]:
 
     from . import coach  # late import to avoid cycles
     detail = get_detail(activity_id)
+    if detail.get("error"):
+        return {"error": detail["error"]}
     slim = {"stats": detail["stats"], "splits": detail["splits"][:20]}
-    interval_execution = interval_analysis.get(activity_id)
+    interval_execution = interval_analysis.get(activity_id) if int(activity_id) > 0 else None
     if interval_execution:
         slim["interval_execution"] = interval_execution
     ser = detail.get("series") or {}

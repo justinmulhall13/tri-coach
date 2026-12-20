@@ -266,6 +266,11 @@ def invalidate_read_caches() -> None:
     with _HISTORY_LOCK:
         _HISTORY.update({"client": None, "head": None, "rows": [], "reach": None,
                          "exhausted": False, "mono": 0.0, "wall": 0.0})
+    try:
+        from . import strava_source
+        strava_source.reset_cache(recent_only=True)
+    except Exception:  # noqa: BLE001 - the backup source never blocks a refresh
+        pass
 
 
 def read_cache_stats() -> dict[str, int]:
@@ -1308,6 +1313,11 @@ def _latest_garmin_activity(activities: list[dict[str, Any]], fetched_at: str) -
     }
 
 
+def _provider_of(raw: Any) -> str:
+    """Who recorded a raw activity row: Strava rows are tagged, the rest are Garmin's."""
+    return "Strava" if isinstance(raw, dict) and raw.get("_tc_provider") == "Strava" else "Garmin"
+
+
 class GarminReadError(RuntimeError):
     """Garmin did not answer a read, and there is no earlier answer to stand in."""
 
@@ -1319,26 +1329,59 @@ _ACTIVITY_PAGE = 100
 _LAST_ACTIVITIES: dict[str, Any] = {"client": None, "rows": None, "fetched_at": None}
 
 
-def _newest_activities(c: Any) -> tuple[list[Any], dict[str, Any] | None]:
+def _with_strava(garmin_rows: list[Any], days: int, *, page_full: bool) -> list[Any]:
+    """Garmin's rows plus Strava sessions Garmin does not have. Garmin wins duplicates.
+
+    When the Garmin page is full (it stopped at its row limit), Strava rows older
+    than the page's oldest day are left out, since Garmin may well have them on
+    a page that was not read.
+    """
+    from . import strava_source
+    if not strava_source.enabled():
+        return garmin_rows
+    strava = strava_source.raw_activities(days)
+    if not strava:
+        return garmin_rows
+    not_before = None
+    if page_full:
+        days_seen = [d for d in (_activity_day(a) for a in garmin_rows if isinstance(a, dict)) if d]
+        not_before = min(days_seen) if days_seen else None
+    return strava_source.merge(garmin_rows, strava, not_before=not_before)
+
+
+def _newest_activities(c: Any, days: int = 14
+                       ) -> tuple[list[Any], dict[str, Any] | None, str | None]:
     """The newest activity page, or the last good one with a note saying it is stale.
 
-    Raises `GarminReadError` when Garmin does not answer and nothing was ever
-    read. An empty list is a real answer (no activities) and is returned as one.
+    Sessions only Strava has (the backup source) are merged in; Garmin wins every
+    duplicate. The third value is a note when Garmin did not answer at all and the
+    list is Strava's alone.
+
+    Raises `GarminReadError` when Garmin does not answer, nothing was ever read
+    and Strava cannot stand in. An empty list is a real answer (no activities)
+    and is returned as one.
     """
     try:
         rows = c.get_activities(0, _ACTIVITY_PAGE)
     except Exception as exc:
         held = _LAST_ACTIVITIES
         if held["client"] is c and held["rows"] is not None:
-            return copy.deepcopy(held["rows"]), {
+            rows = copy.deepcopy(held["rows"])
+            return _with_strava(rows, days, page_full=len(rows) >= _ACTIVITY_PAGE), {
                 "since": held["fetched_at"],
                 "reason": f"Garmin did not answer ({type(exc).__name__}); showing the last sync",
-            }
+            }, None
+        from . import strava_source
+        if strava_source.enabled():
+            strava = strava_source.raw_activities(days)
+            if strava or not strava_source.status().get("last_error"):
+                return strava, None, (f"Garmin did not answer ({type(exc).__name__}); "
+                                      "activities are from Strava")
         raise GarminReadError(
             f"Garmin did not answer the activity list ({type(exc).__name__})") from exc
     rows = rows if isinstance(rows, list) else []
     _LAST_ACTIVITIES.update({"client": c, "rows": copy.deepcopy(rows), "fetched_at": _iso_now()})
-    return rows, None
+    return _with_strava(rows, days, page_full=len(rows) >= _ACTIVITY_PAGE), None, None
 
 
 # Older pages change only when a new activity pushes everything down one place,
@@ -1401,7 +1444,19 @@ def activity_history(days: int) -> dict[str, Any]:
     """
     c = get_client()
     cutoff = _days_back(days)
-    raw = c.get_activities(0, _ACTIVITY_PAGE)
+    try:
+        raw = c.get_activities(0, _ACTIVITY_PAGE)
+    except Exception:
+        from . import strava_source
+        if not strava_source.enabled():
+            raise
+        strava = strava_source.raw_activities(days)
+        if not strava and strava_source.status().get("last_error"):
+            raise
+        days_seen = [d for d in (_activity_day(a) for a in strava) if d]
+        return {"activities": strava, "from": cutoff,
+                "oldest_fetched": min(days_seen) if days_seen else None,
+                "complete": True, "garmin_unavailable": True}
     first = [a for a in raw if isinstance(a, dict)] if isinstance(raw, list) else []
     exhausted = len(first) < _ACTIVITY_PAGE
     first_days = [d for d in (_activity_day(a) for a in first) if d]
@@ -1423,11 +1478,13 @@ def activity_history(days: int) -> dict[str, Any]:
         if day and day >= cutoff:
             rows.append(activity)
     oldest = min(fetched_days) if fetched_days else None
+    complete = bool(exhausted or (oldest is not None and oldest < cutoff))
+    rows = _with_strava(rows, days, page_full=not complete)
     return {
         "activities": rows,
         "from": cutoff,
         "oldest_fetched": oldest,
-        "complete": bool(exhausted or (oldest is not None and oldest < cutoff)),
+        "complete": complete,
     }
 
 
@@ -1439,7 +1496,7 @@ def get_recent_load(days: int = 14) -> dict[str, Any]:
     nothing to fall back on this raises `GarminReadError`.
     """
     c = get_client()
-    raw, stale = _newest_activities(c)
+    raw, stale, garmin_note = _newest_activities(c, days)
     fetched_at = stale["since"] if stale and stale.get("since") else _iso_now()
     cutoff = _days_back(days)
     acts: list[dict[str, Any]] = []
@@ -1466,7 +1523,7 @@ def get_recent_load(days: int = 14) -> dict[str, Any]:
             "hr_max": int(a["maxHR"]) if isinstance(a.get("maxHR"), (int, float)) else None,
             "load": a.get("activityTrainingLoad"),
             "activity_id": a.get("activityId"),
-            "source": "measured", "provider": "Garmin",
+            "source": "measured", "provider": _provider_of(a),
         }
         # Sport-specific detail so the coach can grade the session vs its target.
         if sport == "run":
@@ -1569,6 +1626,10 @@ def get_recent_load(days: int = 14) -> dict[str, Any]:
         "activity_revision": _activity_revision(acts),
         "latest_garmin_activity": _latest_garmin_activity(acts, fetched_at),
     }
+    providers = sorted({str(a["provider"]) for a in acts if a.get("provider")})
+    payload["providers"] = providers
+    if garmin_note:
+        payload["garmin_unavailable"] = garmin_note
     if stale:
         payload.update({"stale": True, "stale_since": stale.get("since"),
                         "stale_reason": stale.get("reason")})

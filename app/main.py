@@ -31,7 +31,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from . import (activity_detail, assets, baselines, boot, calendar_agent, calendar_source,
                calendar_sync, coach, coaching_contract, config, db, fitness_trend, garmin_personal,
                garmin_source,
-               garmin_workout, hevy_actions, hevy_connector, insights, nudges, nutrition, plan, plan_adapt, recipes, workout_view, zones,
+               garmin_workout, hevy_actions, strava_source, hevy_connector, insights, nudges, nutrition, plan, plan_adapt, recipes, workout_view, zones,
                lifting_rules, lifting_split, lifting_stats,
                push, rings, ring_detail, strength_block, strength_effort, suggest)
 
@@ -245,6 +245,7 @@ def health() -> dict[str, Any]:
             },
             "calendar": {"enabled": True, "note": "Google Calendar (read-only) — needs credentials.json"},
             "hevy": hevy_connector.status(),
+            "strava": strava_source.status(),
             "anthropic_key_present": bool(config.ANTHROPIC_API_KEY)
                 and not config.ANTHROPIC_API_KEY.strip().endswith("..."),
         },
@@ -257,6 +258,53 @@ def health() -> dict[str, Any]:
 @app.get("/api/race")
 def race() -> dict[str, Any]:
     return config.race_phase()
+
+
+@app.get("/api/integrations/strava")
+def strava_status() -> dict[str, Any]:
+    """Whether Strava (the backup activity source) is set up and connected."""
+    return strava_source.status()
+
+
+def _strava_redirect_uri(request: Request) -> str:
+    explicit = (config._get("STRAVA_REDIRECT_URI") or "").strip()
+    if explicit:
+        return explicit
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    host = request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}/strava/callback"
+
+
+@app.post("/api/integrations/strava/connect")
+def strava_connect(request: Request) -> JSONResponse:
+    """Start the one-time Strava sign-in: returns the consent page to open."""
+    try:
+        url = strava_source.authorize_url(_strava_redirect_uri(request))
+    except strava_source.StravaError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    return JSONResponse({"url": url})
+
+
+@app.get("/strava/callback")
+def strava_callback(code: str = "", state: str = "", scope: str = "",
+                    error: str = "") -> Response:
+    """Strava's redirect after consent. Outside /api/ because a browser redirect
+    carries no access token; the one-time state minted by the authenticated
+    connect call is what proves the request started in this app."""
+    if error or not code:
+        note = "Strava sign-in was cancelled."
+    else:
+        try:
+            strava_source.complete_connect(code, state, scope)
+            note = "Strava is connected. Sessions Garmin does not have will now show up."
+        except strava_source.StravaError as exc:
+            note = str(exc)
+    import html as _html
+    page = ("<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            "<title>Strava</title><body style='font:16px -apple-system,system-ui,sans-serif;"
+            "max-width:32rem;margin:15vh auto;padding:0 1.5rem'>"
+            f"<p>{_html.escape(note)}</p><p><a href='/'>Back to Tri Coach</a></p></body>")
+    return Response(page, media_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/integrations/hevy")
