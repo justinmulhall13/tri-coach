@@ -327,6 +327,17 @@ class RouteTests(_Base):
         self.assertNotIn("5eeded5ec7e7" * 3, json.dumps(body))
 
 
+class PageTests(unittest.TestCase):
+    def test_connect_never_navigates_the_app_away(self) -> None:
+        page = (pathlib.Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
+        start = page.index('$("strava-connect").onclick')
+        handler = page[start:page.index("};", start)]
+        # The Mac app's window cannot show Strava's sign-in and goes blank.
+        self.assertNotIn("location.href", handler)
+        self.assertNotIn("location.assign", handler)
+        self.assertIn('$("strava-url").value=r.url', handler)
+
+
 class DetailTests(_Base):
     def test_a_negative_id_opens_the_strava_activity(self) -> None:
         self._connect()
