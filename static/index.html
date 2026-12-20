@@ -2140,6 +2140,12 @@
         <div class="bg-note" style="margin-top:8px">From strava.com/settings/api. Callback domain: tri-coach-jm.fly.dev</div>
       </div>
       <button class="ghostbtn" id="strava-connect" style="display:none">Connect Strava</button>
+      <div id="strava-link" style="display:none;margin-top:10px">
+        <div class="bg-note" style="margin:0 2px 8px">Open this link in Safari or Chrome, sign in to Strava and tap Authorize. Then come back here.</div>
+        <input id="strava-url" type="text" readonly aria-label="Strava sign-in link" style="width:100%;margin-bottom:8px" />
+        <button class="ghostbtn" id="strava-copy">Copy link</button>
+        <button class="ghostbtn" id="strava-check">I authorized it</button>
+      </div>
     </div>
   </div>
 </div>
@@ -5231,6 +5237,7 @@ async function syncStrava(){
         +(st.last_error?` Last read failed: ${st.last_error}.`:"");
       btn.style.display="none";
       $("strava-keys").style.display="none";
+      $("strava-link").style.display="none";
     }else if(st.configured){
       note.textContent=`Keys saved (Client ID ${st.client_id}). Tap Connect Strava to finish. To fix a wrong key, paste both again.`;
       btn.style.display="";
@@ -5256,11 +5263,25 @@ $("strava-connect").onclick=async()=>{
   const btn=$("strava-connect"); btn.disabled=true;
   try{
     const r=await j("/api/integrations/strava/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-    if(r.url){ location.href=r.url; return; }
+    if(r.url){
+      // Never navigate the app itself to Strava: the Mac app's window cannot
+      // show Strava's sign-in and goes blank. Strava's own page in a real
+      // browser finishes the sign-in on the server, so offer the link.
+      $("strava-url").value=r.url;
+      $("strava-link").style.display="";
+      let w=null; try{ w=window.open(r.url,"_blank","noopener"); }catch(e){}
+      btn.disabled=false; return;
+    }
     $("strava-note").textContent=r.error||"Could not start the Strava sign-in.";
   }catch(e){ $("strava-note").textContent="Could not start the Strava sign-in."; }
   btn.disabled=false;
 };
+$("strava-copy").onclick=async()=>{
+  const el=$("strava-url");
+  try{ await navigator.clipboard.writeText(el.value); $("strava-copy").textContent="Copied"; }
+  catch(e){ el.focus(); el.select(); try{ document.execCommand("copy"); $("strava-copy").textContent="Copied"; }catch(_){} }
+};
+$("strava-check").onclick=async()=>{ await syncStrava(); };
 function openFlowSheet(){ syncFlowSheet(); syncStrava(); $("flow-overlay").classList.add("open"); }
 function closeFlowSheet(){ $("flow-overlay").classList.remove("open"); }
 $("flow-btn").onclick=openFlowSheet;
