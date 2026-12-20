@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -76,12 +77,64 @@ def _env(key: str) -> str:
     return (os.environ.get(key) or "").strip()
 
 
+_META_CLIENT_ID = "strava_client_id"
+_META_CLIENT_SECRET = "strava_client_secret"
+_ID_RE = re.compile(r"^\d{3,12}$")
+_SECRET_RE = re.compile(r"^[0-9a-f]{20,80}$")
+
+
+def _valid_id(value: str) -> bool:
+    return bool(_ID_RE.match(value or ""))
+
+
+def _valid_secret(value: str) -> bool:
+    return bool(_SECRET_RE.match(value or ""))
+
+
 def _client_id() -> str:
-    return _env("STRAVA_CLIENT_ID")
+    # Pasted in Settings wins over the environment, and a value that cannot be
+    # a Strava client id (a placeholder left in a command) is ignored.
+    for value in ((_meta(_META_CLIENT_ID) or "").strip(), _env("STRAVA_CLIENT_ID")):
+        if _valid_id(value):
+            return value
+    return ""
 
 
 def _client_secret() -> str:
-    return _env("STRAVA_CLIENT_SECRET")
+    for value in ((_meta(_META_CLIENT_SECRET) or "").strip(), _env("STRAVA_CLIENT_SECRET")):
+        if _valid_secret(value):
+            return value
+    return ""
+
+
+def _credential_source() -> str | None:
+    if _valid_id((_meta(_META_CLIENT_ID) or "").strip()):
+        return "settings"
+    if _valid_id(_env("STRAVA_CLIENT_ID")):
+        return "environment"
+    return None
+
+
+def save_app_credentials(client_id: Any, client_secret: Any) -> dict[str, Any]:
+    """Store the Strava app's id and secret pasted in Settings.
+
+    Both are checked for shape first. Changing the app drops any athlete token
+    from the previous one, since Strava ties tokens to the app that issued them.
+    """
+    cid = re.sub(r"\s+", "", str(client_id or ""))
+    secret = re.sub(r"\s+", "", str(client_secret or "")).lower()
+    if not _valid_id(cid):
+        raise StravaError("The Client ID is the number on your Strava API page, usually 5 or 6 digits.")
+    if not _valid_secret(secret):
+        raise StravaError("The Client Secret is the long letters-and-numbers code on your Strava API "
+                          "page. Tap show next to it, then copy it.")
+    if cid != _client_id() or secret != _client_secret():
+        for key in (_META_REFRESH, _META_ACCESS, _META_EXPIRES, _META_ATHLETE):
+            _set_meta(key, "")
+    _set_meta(_META_CLIENT_ID, cid)
+    _set_meta(_META_CLIENT_SECRET, secret)
+    reset_cache()
+    return status()
 
 
 def _api_base() -> str:
@@ -130,6 +183,8 @@ def status() -> dict[str, Any]:
         "role": "backup activity source; Garmin wins every duplicate",
         "configured": configured(),
         "connected": enabled(),
+        "credentials_from": _credential_source(),
+        "client_id": _client_id() or None,
         "athlete": athlete,
         "last_ok": _last["ok_at"],
         "last_error": _last["error"] or None,
