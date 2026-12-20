@@ -169,7 +169,8 @@ def normalise_activity(raw: Any, *, bucket: Callable[[Any, Any], str]) -> dict[s
         "hr_max": int(raw["maxHR"]) if _pos(raw.get("maxHR")) else None,
         "load": _pos(raw.get("activityTrainingLoad")),
         "activity_id": raw.get("activityId"),
-        "source": "measured", "provider": "Garmin",
+        "source": "measured",
+        "provider": "Strava" if raw.get("_tc_provider") == "Strava" else "Garmin",
     }
     power = _pos(raw.get("avgPower")) or _pos(raw.get("averagePower"))
     if power:

@@ -1145,3 +1145,38 @@ service worker. Now `loadDashboard` shows a "Getting today's sleep and recovery
 from Garmin" placeholder (`showRingsWaiting`), repeats the wait up to three times
 while the server is still refreshing, then falls back to `/api/rings`, and only
 then says Garmin has not answered. Pinned in `tests/test_startup_speed.py`.
+
+## Session 2026-12-20 — Strava as the backup activity source
+
+The athlete's watch went back to Garmin for a replacement, so sessions are
+recorded on Strava (phone + HRM 200) for a while. When the new watch arrives
+both will hold the same sessions. Garmin is the source of truth; Strava only
+fills gaps.
+
+- `app/strava_source.py`, read-only. Off until `STRAVA_CLIENT_ID` and
+  `STRAVA_CLIENT_SECRET` are Fly secrets AND the athlete has connected once
+  (Settings > Strava > Connect Strava, which runs OAuth through
+  `POST /api/integrations/strava/connect` and the open `GET /strava/callback`,
+  guarded by a one-time `state`). Tokens live in `meta`
+  (`strava_refresh_token`, rotated on every refresh); `STRAVA_REFRESH_TOKEN`
+  works as a seed. The Strava app's callback domain must be the Fly host.
+- Strava rows are reshaped into Garmin's activity-list dict and merged at the
+  raw level (`garmin_source._with_strava`) in `_newest_activities` and
+  `activity_history`, so every reader gets them. They carry
+  `_tc_provider: "Strava"` and a NEGATIVE `activityId` (minus the Strava id);
+  `activity_detail.get_detail` routes a negative id to Strava.
+- Duplicate rule (`strava_source.is_duplicate`): time spans overlap by half the
+  shorter one, or starts within 2 min. Sport is not compared. Garmin's row is
+  kept, the Strava row dropped. A full Garmin page is not padded with Strava
+  rows older than its oldest day.
+- Garmin down with nothing held: the list is Strava's alone and the payload says
+  `garmin_unavailable`. Strava down never fails a Garmin read.
+- Never invented: no Garmin training load on a Strava row (`load: None`), no HR
+  without a strap, no power unless `device_watts` (Strava's estimated watts are
+  not a measurement). `latest_garmin_activity` still only looks at Garmin rows.
+- Strava's API is subscriber-only for personal apps since Oct 2026; the base URL
+  moves to `https://api-v3.strava.com` from 2027-01-04 (`STRAVA_API_BASE`
+  overrides the default).
+- Tests: `tests/test_strava_source.py`. Tests that need Strava off rely on the
+  env vars being unset; a machine with both set and a stored token would read
+  Strava from any `get_recent_load` test.

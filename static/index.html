@@ -2131,6 +2131,9 @@
         <button data-v="glass">Glass</button><button data-v="solid">Solid</button>
       </div>
       <div class="bg-note" id="bg-sys" style="margin-bottom:0"></div>
+      <div class="bg-lab" id="strava-lab" style="margin-top:18px">Strava</div>
+      <div class="bg-note" id="strava-note">Backup for activities Garmin does not have. Garmin wins when both recorded the same session.</div>
+      <button class="ghostbtn" id="strava-connect" style="display:none">Connect Strava</button>
     </div>
   </div>
 </div>
@@ -5210,7 +5213,36 @@ function syncFlowSheet(){
   $("bg-sys").textContent=notes.join(" ");
   $("bg-sys").style.display=notes.length?"":"none";
 }
-function openFlowSheet(){ syncFlowSheet(); $("flow-overlay").classList.add("open"); }
+// Strava is the backup activity source. Connecting is a one-time sign-in on
+// Strava's own page; the server keeps the token.
+async function syncStrava(){
+  const note=$("strava-note"), btn=$("strava-connect");
+  try{
+    const st=await j("/api/integrations/strava");
+    if(st.connected){
+      const who=st.athlete&&st.athlete.name?` as ${st.athlete.name}`:"";
+      note.textContent=`Connected${who}. Sessions Garmin does not have come from Strava. Garmin wins when both recorded the same one.`
+        +(st.last_error?` Last read failed: ${st.last_error}.`:"");
+      btn.style.display="none";
+    }else if(st.configured){
+      note.textContent="Backup for activities Garmin does not have. Garmin wins when both recorded the same session.";
+      btn.style.display="";
+    }else{
+      note.textContent="Strava is not set up on the server yet.";
+      btn.style.display="none";
+    }
+  }catch(e){ btn.style.display="none"; }
+}
+$("strava-connect").onclick=async()=>{
+  const btn=$("strava-connect"); btn.disabled=true;
+  try{
+    const r=await j("/api/integrations/strava/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    if(r.url){ location.href=r.url; return; }
+    $("strava-note").textContent=r.error||"Could not start the Strava sign-in.";
+  }catch(e){ $("strava-note").textContent="Could not start the Strava sign-in."; }
+  btn.disabled=false;
+};
+function openFlowSheet(){ syncFlowSheet(); syncStrava(); $("flow-overlay").classList.add("open"); }
 function closeFlowSheet(){ $("flow-overlay").classList.remove("open"); }
 $("flow-btn").onclick=openFlowSheet;
 $("flow-close").onclick=closeFlowSheet;
