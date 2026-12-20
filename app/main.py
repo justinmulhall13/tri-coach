@@ -275,6 +275,17 @@ def _strava_redirect_uri(request: Request) -> str:
     return f"{proto}://{host}/strava/callback"
 
 
+@app.post("/api/integrations/strava/app")
+def strava_app_credentials(body: dict = Body(default={})) -> JSONResponse:
+    """Save the Strava API app's Client ID and Secret, pasted in Settings."""
+    body = body if isinstance(body, dict) else {}
+    try:
+        state = strava_source.save_app_credentials(body.get("client_id"), body.get("client_secret"))
+    except strava_source.StravaError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(state)
+
+
 @app.post("/api/integrations/strava/connect")
 def strava_connect(request: Request) -> JSONResponse:
     """Start the one-time Strava sign-in: returns the consent page to open."""

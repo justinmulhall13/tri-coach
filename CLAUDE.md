@@ -1177,6 +1177,12 @@ fills gaps.
 - Strava's API is subscriber-only for personal apps since Oct 2026; the base URL
   moves to `https://api-v3.strava.com` from 2027-01-04 (`STRAVA_API_BASE`
   overrides the default).
+- The athlete is phone-only, so the app's Client ID / Secret can also be pasted in
+  Settings (`POST /api/integrations/strava/app`, stored in `meta`
+  `strava_client_id` / `strava_client_secret`). Pasted keys win over the env, and
+  a value that cannot be a Strava key (digits for the id, hex for the secret) is
+  ignored: the Fly secrets were first set to the literal placeholders
+  "yourID"/"yourSecret". The secret is never returned; the id (public) is.
 - Tests: `tests/test_strava_source.py`. Tests that need Strava off rely on the
   env vars being unset; a machine with both set and a stored token would read
   Strava from any `get_recent_load` test.

@@ -61,7 +61,7 @@ class _Base(unittest.TestCase):
         db._DB_PATH = pathlib.Path(self._tmp.name) / "strava.db"
         db._local = threading.local()
         self.addCleanup(self._restore_db)
-        env = patch.dict(os.environ, {"STRAVA_CLIENT_ID": "123", "STRAVA_CLIENT_SECRET": "shh-secret",
+        env = patch.dict(os.environ, {"STRAVA_CLIENT_ID": "123", "STRAVA_CLIENT_SECRET": "5eeded5ec7e7" * 3,
                                       "STRAVA_REFRESH_TOKEN": ""})
         env.start()
         self.addCleanup(env.stop)
@@ -256,8 +256,36 @@ class TokenTests(_Base):
     def test_status_never_carries_a_secret(self) -> None:
         self._connect()
         text = json.dumps(strava_source.status())
-        for secret in ("shh-secret", "refresh-1", "access-1"):
+        for secret in ("5eeded5ec7e7" * 3, "refresh-1", "access-1"):
             self.assertNotIn(secret, text)
+
+
+class PastedKeysTests(_Base):
+    def test_placeholders_left_in_the_command_are_ignored(self) -> None:
+        with patch.dict(os.environ, {"STRAVA_CLIENT_ID": "yourID", "STRAVA_CLIENT_SECRET": "yourSecret"}):
+            self.assertFalse(strava_source.configured())
+            self.assertEqual(strava_source._client_id(), "")
+
+    def test_pasted_keys_win_and_are_never_shown_back(self) -> None:
+        secret = "a" * 40
+        with patch.dict(os.environ, {"STRAVA_CLIENT_ID": "yourID", "STRAVA_CLIENT_SECRET": "yourSecret"}):
+            state = strava_source.save_app_credentials(" 123456 ", secret.upper())
+            self.assertTrue(state["configured"])
+            self.assertEqual(state["credentials_from"], "settings")
+            self.assertEqual(state["client_id"], "123456")
+            self.assertNotIn(secret, json.dumps(state))
+            self.assertEqual(strava_source._client_secret(), secret)
+
+    def test_bad_shapes_are_refused_with_a_hint(self) -> None:
+        with self.assertRaises(strava_source.StravaError):
+            strava_source.save_app_credentials("yourID", "a" * 40)
+        with self.assertRaises(strava_source.StravaError):
+            strava_source.save_app_credentials("123456", "yourSecret")
+
+    def test_new_keys_drop_the_old_apps_token(self) -> None:
+        self._connect()
+        strava_source.save_app_credentials("654321", "b" * 40)
+        self.assertFalse(strava_source.enabled())
 
 
 class RouteTests(_Base):
@@ -280,11 +308,23 @@ class RouteTests(_Base):
             self.assertEqual(page.status_code, 200)
             self.assertIn("expired", page.text)
 
+    def test_keys_route_is_behind_the_token_and_validates(self) -> None:
+        with patch.object(main.config, "ACCESS_TOKEN", "s3cret"):
+            body = {"client_id": "123456", "client_secret": "c" * 40}
+            self.assertEqual(self.client.post("/api/integrations/strava/app", json=body).status_code, 401)
+            bad = self.client.post("/api/integrations/strava/app", headers={"X-Access-Token": "s3cret"},
+                                   json={"client_id": "yourID", "client_secret": "x"})
+            self.assertEqual(bad.status_code, 400)
+            ok = self.client.post("/api/integrations/strava/app", headers={"X-Access-Token": "s3cret"},
+                                  json=body)
+            self.assertEqual(ok.status_code, 200)
+            self.assertNotIn("c" * 40, ok.text)
+
     def test_health_lists_strava(self) -> None:
         with patch.object(main.garmin_source, "read_cache_stats", return_value={}):
             body = self.client.get("/api/health").json()
         self.assertIn("strava", body["sources"])
-        self.assertNotIn("shh-secret", json.dumps(body))
+        self.assertNotIn("5eeded5ec7e7" * 3, json.dumps(body))
 
 
 class DetailTests(_Base):
