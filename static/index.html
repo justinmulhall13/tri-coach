@@ -673,7 +673,7 @@
 
   /* Coach */
   #main-coach{max-width:820px;padding:0;gap:0;min-height:calc(100dvh - 60px);}
-  #coach-card{display:flex;flex-direction:column;flex:1;min-height:calc(100dvh - 60px);padding:0;border:0;border-radius:0;background:none;}
+  #coach-card{display:flex;flex-direction:column;flex:1;min-height:calc(100dvh - 60px);padding:0;border:0;border-radius:0;background:none;box-shadow:none;}
   .coach-top{position:sticky;top:var(--hdr-h,0px);z-index:7;display:flex;align-items:center;justify-content:space-between;gap:12px;
     padding:12px 20px;background:var(--glass-lg);-webkit-backdrop-filter:var(--blur-lg);backdrop-filter:var(--blur-lg);border-bottom:1px solid var(--line);}
   .coach-person{display:flex;align-items:center;gap:10px;}
@@ -1508,6 +1508,16 @@
     main,#main{max-width:1160px;margin-left:max(212px,calc((100vw - 1160px + 212px)/2));margin-right:auto;padding:0 40px 60px;}
     .hbar-title{display:none;}
     body.v-coach .pagehead{display:none;}
+    /* Coach beside the sidebar. The sidebar is the header here, so the Coach bar
+       does not sit under it: it floats at the top of the content column, short
+       enough to clear the action pills, and the composer centres on the column
+       rather than on the window. */
+    body.v-coach .coach-top{top:20px;margin-top:20px;max-width:calc(100vw - max(276px,calc((100vw - 884px)/2)) - 358px);
+      border:1.5px solid var(--glass-rim);border-radius:24px;box-shadow:var(--glass-shadow);}
+    /* Messages fade out before they pass behind the Coach bar and the pills. */
+    #main-coach::before{content:"";position:fixed;top:0;left:0;right:0;height:132px;z-index:6;pointer-events:none;
+      background:linear-gradient(to top,var(--scrim-0),var(--scrim) 40%),linear-gradient(to top,var(--scrim-0) 25%,var(--scrim) 50%),linear-gradient(to top,var(--scrim-0) 30%,var(--scrim) 55%);}
+    .coach-compose{left:calc(max(276px,calc((100vw - 884px)/2)) + 20px);width:min(780px,calc(100vw - max(276px,calc((100vw - 884px)/2)) - 48px));transform:none;}
   }
 
   /* ===== Fuel, in the Today layout =====
@@ -1577,6 +1587,50 @@
     #main-fuel>.fu-col{display:flex;flex-direction:column;gap:20px;min-width:0;}
     #main-fuel>.fu-col-a{grid-column:1 / span 7;}
     #main-fuel>.fu-col-b{grid-column:8 / span 5;}
+  }
+
+  /* ===== Polish pass (Dec 2026): one card grammar on every tab =====
+     Card title 18px semibold, meta on the right in --ink2, rows divided by one
+     hairline, numbers bold and tabular, nothing smaller than 12px. */
+  .card>h2,.card .head-row>h2,.card>.head-row h2,.card h2:first-child{font-size:18px;font-weight:600;letter-spacing:-.005em;}
+  .head-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;}
+  .head-row .muted,.head-row>span{font-size:13px;color:var(--ink2);}
+  .muted{color:var(--ink2);}
+  .lf-sub,.activity-sport,.wt-vibe,.slot-note,.food-meta,.fmeta,.note{color:var(--ink2);}
+  /* Today's sessions: time and length on one line, the chevron centred. */
+  .wt-side{flex-direction:row;align-items:center;gap:10px;}
+  .wt-side .wt-go{font-size:22px;}
+  /* Lifting: an open session lists each exercise with its sets under it, so
+     long names are never cut off on a phone. */
+  .lf-sess .lf-num{flex-direction:row;align-items:baseline;gap:4px;}
+  .lf-sess .lf-num .lf-sub{font-size:12px;}
+  .lf-detail{display:flex;flex-direction:column;gap:6px;padding:2px 0 14px;}
+  .lf-set{display:grid;grid-template-columns:18px minmax(0,1fr) auto;column-gap:10px;padding:8px 12px;border-radius:12px;background:var(--surface2);}
+  .lf-setname{white-space:normal;font-weight:500;}
+  .lf-setvals{font-variant-numeric:tabular-nums;color:var(--ink2);white-space:nowrap;}
+  @media(max-width:520px){
+    .lf-set{grid-template-columns:18px minmax(0,1fr);}
+    .lf-setvals{grid-column:2;text-align:left;white-space:normal;margin-top:2px;}
+  }
+  .lf-flag{border-width:1px;border-color:var(--line2);color:var(--ink2);font-weight:600;}
+  .lf-flag:not(.lf-ok){border-color:var(--bike-line);color:var(--bike-line);}
+  .lf-ok{border-color:color-mix(in srgb,var(--run-line) 50%,transparent);color:var(--run-line);background:var(--run-tint);}
+  @media(max-width:520px){
+    .fu-plan .slot{grid-template-columns:42px minmax(0,1fr) auto;gap:10px;}
+    .fu-plan .slot-name{flex-wrap:wrap;gap:4px 8px;}
+    .fu-plan .slot-target span{display:none;}
+    .fu-plan .slot-target b::after{content:" kcal";font-weight:500;color:var(--ink2);font-size:12px;}
+    .fu-plan .slot.session .slot-target b::after{content:" carbs";}
+  }
+  @media(max-width:820px){
+    /* Phone Today follows the design: dial, tiles, then what to do today. */
+    #main{display:flex;}
+    #main>#tri-card{order:1;}
+    #main>#today-card{order:2;}
+    #main>#rings-card{order:3;}
+    #main>#week-card{order:4;}
+    #main>*{order:5;}
+    #main>#nudge-slot,#main>#banner-slot{order:0;}
   }
   /* Increase Contrast: flat page, solid panes, heavier lines. */
   @media(prefers-contrast:more){
@@ -2906,7 +2960,8 @@ function renderRace(r){
   if(!r||r.error) return;
   _activeRaceName=r.name||"goal race";
   const n=r.days_remaining;
-  _raceEyebrow=(!r.is_past&&n!=null&&n>=0&&r.name)?`${n} ${n===1?"day":"days"} to ${r.name}`:"";
+  const shortName=String(r.name||"").replace(/^ironman\s+(?=\d)/i,"");
+  _raceEyebrow=(!r.is_past&&n!=null&&n>=0&&r.name)?`${n} ${n===1?"day":"days"} to ${shortName}`:"";
   syncPageHead(_currentView);
   renderPhaseStrip(r);
   // The sports this event is made of always get a row in the volume card, even at zero.
@@ -3038,7 +3093,7 @@ function renderFitnessAge(d){
       :`${esc(String(Math.abs(delta)))} years ${delta>0?"younger":"older"}`;
     sub=[d.chronological_age!=null?`Actual age ${esc(String(d.chronological_age))}.`:"",
          d.achievable_age!=null?`Best reachable ${esc(String(d.achievable_age))}.`:""].filter(Boolean).join(" ");
-    note=v?`VO2max ${vo2Txt(v.value)}, ${rating}. ${standing}.`:"";
+    note=v?`VO2max ${vo2Txt(v.value)}, ${rating}.${standing?` ${standing}.`:""}`:"";
   }else if(est){
     const delta=est.delta_years;
     num=esc(String(est.age));
@@ -3048,7 +3103,7 @@ function renderFitnessAge(d){
       :delta==null?""
       :Math.abs(delta)<1?"Same as your age."
       :`${esc(String(Math.abs(delta)))} years ${delta>0?"younger":"older"} than you are.`;
-    note=v?`VO2max ${vo2Txt(v.value)}, ${rating}. ${standing}.`:"";
+    note=v?`VO2max ${vo2Txt(v.value)}, ${rating}.${standing?` ${standing}.`:""}`:"";
   }else{
     num=vo2Txt(v.value);
     head=`VO2max, ${rating}`;
@@ -5698,8 +5753,10 @@ function renderLiftGains(d){
     : `<div class="muted">Not enough repeated sessions yet to measure progress.</div>`;
 }
 
+let _liftSessOpen=false;
 function renderLiftSessions(d){
-  const rows=(d.recent_sessions||[]).map((sn,i)=>{
+  const allS=d.recent_sessions||[];
+  const rows=(_liftSessOpen?allS:allS.slice(0,5)).map((sn,i)=>{
     const st=sn.rule_status||{};
     const issues=(st.injury_violations||[]).length;
     const flag=issues
@@ -5725,11 +5782,13 @@ function renderLiftSessions(d){
           <span class="lf-name">${esc(String(sn.title))}${prs}${flag}</span>
           <span class="lf-sub">${esc(niceDay(sn.date))} · ${esc(String(sn.exercise_count))} exercises · ${esc(String(sn.set_count))} sets</span>
         </span>
-        <span class="lf-num">${_liftNum(sn.tonnage_lb)}<span class="lf-sub">lb</span></span>
+        <span class="lf-num">${_liftNum(sn.tonnage_lb)}<span class="lf-sub">lb lifted</span></span>
       </summary>
       <div class="lf-detail">${detail}</div>
     </details>`;}).join("");
-  $("lift-sessions").innerHTML=rows||`<div class="muted">No sessions logged yet.</div>`;
+  $("lift-sessions").innerHTML=rows?rows+_liftMore(allS.length,_liftSessOpen,"sess"):`<div class="muted">No sessions logged yet.</div>`;
+  const more=$("lift-sessions").querySelector("[data-more]");
+  if(more) more.onclick=()=>{ _liftSessOpen=!_liftSessOpen; renderLiftSessions(d); };
 }
 
 let _liftRecOpen=false, _liftStaleOpen=false;
