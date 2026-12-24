@@ -103,10 +103,10 @@ class LiveDataHeaderTests(_Base):
         # The Coach stream goes out line by line: it is never held by a compressor.
         self.assertNotIn("content-encoding", reply.headers)
 
-    def test_the_manifest_matches_the_night_theme(self) -> None:
+    def test_the_manifest_matches_the_dark_theme(self) -> None:
         reply = self.client.get("/manifest.webmanifest")
-        self.assertEqual(reply.json()["background_color"], "#0A1030")
-        self.assertEqual(reply.json()["theme_color"], "#0A1030")
+        self.assertEqual(reply.json()["background_color"], "#0C0C0D")
+        self.assertEqual(reply.json()["theme_color"], "#0C0C0D")
         self.assertEqual(reply.headers["cache-control"], "public, max-age=3600")
 
 

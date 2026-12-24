@@ -313,7 +313,7 @@ class RingsPayloadTests(unittest.TestCase):
         with _world():
             payload = rings.get_rings()
         self.assertEqual(set(payload), {"date", "sleep", "readiness", "strain", "training",
-                                        "event_ready"})
+                                        "event_ready", "ranges"})
         self.assertEqual(payload["date"], TODAY.isoformat())
         json.dumps(payload)
 

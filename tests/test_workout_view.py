@@ -409,7 +409,7 @@ class SheetPage(unittest.TestCase):
         cls.html = INDEX.read_text(encoding="utf-8")
 
     def test_helpers_the_sheet_calls_are_defined(self) -> None:
-        for name in ("woPayload", "woDur", "woClock", "woLv", "woMeta", "woTextView", "woStepRow",
+        for name in ("woPayload", "woDur", "woClock", "woTone", "woTarget", "woProfile", "woMeta", "woTextView", "woStepRow",
                      "woItems", "woIndex", "woChart", "woSelect", "renderWoView", "loadWoView",
                      "renderFuel", "openWorkoutDetail"):
             self.assertRegex(self.html, rf"function {name}\(", name)
@@ -418,7 +418,7 @@ class SheetPage(unittest.TestCase):
         self.assertNotIn("workoutBlocks(", self.html)
 
     def test_model_written_text_is_escaped_at_every_sink(self) -> None:
-        for sink in ('<div class="ws-name">${show(s.name)}</div>', '${esc(s.target)}', '${show(s.cue)}',
+        for sink in ('<div class="ws-name">${show(s.name)}</div>', '${esc(woTarget(s.target))}', '${show(s.cue)}',
                      '${show(f.placement)}', '<div class="ws-line">${show(n)}</div>', '${show(w.text)}',
                      '${show(r.name)}', "'flag':''}\">${show(n)}</div>"):
             self.assertIn(sink, self.html, sink)
@@ -449,22 +449,21 @@ class SheetPage(unittest.TestCase):
         for gone in ("f.recipe", "f.arithmetic", "f.caffeine", "f.assumptions", "show(f.note||"):
             self.assertNotIn(gone, fuel, gone)
 
-    def test_chart_takes_its_sport_colour_from_the_tokens(self) -> None:
+    def test_chart_takes_its_colours_from_the_tokens(self) -> None:
         start = self.html.index("/* Workout sheet.")
         block = self.html[start:self.html.index(".wo-sched{", start)]
-        # No colour is written here: the sheet reads the sport's token, so the
-        # chart follows the theme and the one-colour-per-sport rule.
+        # No colour is written here: training is one hue in three shades, easy,
+        # steady and hard, and both themes set those shades as tokens.
         self.assertNotRegex(block, r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(")
         self.assertNotIn("background:var(--ink)", block)
-        self.assertIn(".wo-chart rect.b{transition:opacity .18s;fill:var(--sport-line,var(--g2));}", block)
-        # Effort is a shade of that one colour: five steps, hardest solid.
-        steps = re.findall(r"\.wo-chart \.lv([1-5])\{fill-opacity:([0-9.]+);\}", block)
-        self.assertEqual([n for n, _ in steps], ["1", "2", "3", "4", "5"])
-        shades = [float(v) for _, v in steps]
-        self.assertEqual(shades, sorted(shades))
-        self.assertEqual(shades[-1], 1.0)
-        self.assertGreaterEqual(shades[0], 0.4)
-        self.assertIn('setSport($("wo-chart"),x.disc);', self.html)
+        for tone in ("lo", "mid", "hi"):
+            self.assertIn(f"stop-color:var(--tr-{tone});", block)
+            self.assertEqual(len(re.findall(rf"--tr-{tone}:#", self.html)), 2, tone)
+
+    def test_today_and_the_sheet_draw_the_same_chart(self) -> None:
+        self.assertRegex(self.html, r"function woChart\(v\)\{(?:\n  [^\n]*)+\n  woProfile\(el,v\)")
+        self.assertIn("woProfile(el,_tdView)", self.html)
+        self.assertIn('id="td-chart"', self.html)
 
 
 class FuelMix(_Fixture):

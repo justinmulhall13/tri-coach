@@ -1,11 +1,10 @@
-"""The night-sky field, the glass that sits on it and the colour system.
+"""The graphite page, the panes that sit on it and the colour system.
 
-These pin the things that are easy to break by accident: the field stays the
-night indigo of the design, dark is the default and light is a choice, each
-sport keeps its one colour, done / planned / missed keep their three looks,
-text stays readable over the lightest and darkest point of the field, there is
-always a way to stop the motion, and every route to "no glass" lands on the
-same opaque set.
+These pin the things that are easy to break by accident: the page stays a
+neutral near-black, dark is the default and light is a choice, each sport keeps
+its one colour, done / planned / missed keep their three looks, text stays
+readable over the lightest and darkest point of the field, there is always a way
+to stop the motion, and every route to "no glass" lands on the same opaque set.
 """
 from __future__ import annotations
 
@@ -93,42 +92,30 @@ class FlowBackgroundTests(unittest.TestCase):
         self.assertIn("pointer-events:none", rule.group(1))
         self.assertIn("z-index:-1", rule.group(1))
 
-    def test_the_field_is_the_night_indigo_and_light_is_its_pale_twin(self) -> None:
-        self.assertEqual(self.dark["--field"], "linear-gradient(180deg,#0A1030 0%,#131A42 50%,#1D2356 100%)")
-        self.assertEqual((self.dark["--flow-lo"], self.dark["--flow-hi"]), ("#0A1030", "#1D2356"))
-        self.assertEqual(self.dark["--bg"], "#0A1030")
+    def test_the_page_is_a_neutral_graphite_and_light_is_its_pale_twin(self) -> None:
+        self.assertEqual((self.dark["--bg"], self.dark["--field"]), ("#0C0C0D", "#0C0C0D"))
+        self.assertEqual((self.light["--bg"], self.light["--field"]), ("#F5F5F6", "#F5F5F6"))
         for theme, tokens in (("dark", self.dark), ("light", self.light)):
-            for name in ("--flow-lo", "--flow-hi", "--bg"):
+            for name in ("--bg", "--flow-lo", "--flow-hi", "--surface", "--surface2", "--side"):
                 r, g, b, _ = _rgb(tokens[name])
-                # Indigo: blue leads, and the colour is never a neutral grey in the dark.
-                self.assertGreaterEqual(b, max(r, g), f"{theme} {name} {tokens[name]}")
+                # Neutral: no indigo, no purple. The rings carry the colour.
+                self.assertLessEqual(max(r, g, b) - min(r, g, b), 6, f"{theme} {name} {tokens[name]}")
                 lum = _lum((r, g, b))
                 if theme == "dark":
                     self.assertLess(lum, 0.03, f"{name} {tokens[name]}")
-                    self.assertGreater(b - r, 30, f"{name} {tokens[name]}")
                 else:
                     self.assertGreater(lum, 0.7, f"{name} {tokens[name]}")
-        # The still field is painted from the token, and the shader takes its
+        # The page colour is painted from the token, and the shader takes its
         # two ends from the same tokens.
         self.assertIn("body::before{", self.style)
         self.assertRegex(self.style, r"body::before\{[^}]*background:var\(--field\)")
         self.assertIn('"--flow-lo"', self.script)
         self.assertIn('"--flow-hi"', self.script)
 
-    def test_stars_and_a_ridgeline_sit_behind_everything_as_decoration(self) -> None:
-        body = self.html[self.html.index("<body>"):]
-        sky = body[body.index('<div class="sky" aria-hidden="true">'):][:900]
-        self.assertLess(body.index('<canvas id="flow"'), body.index('<div class="sky"'))
-        self.assertLess(body.index('<div class="sky"'), body.index("<header>"))
-        self.assertIn('class="stars"', sky)
-        self.assertIn('class="ridge"', sky)
-        rule = re.search(r"\n\s*\.sky\{([^}]*)\}", self.style)
-        self.assertIsNotNone(rule)
-        self.assertIn("pointer-events:none", rule.group(1))
-        self.assertIn("z-index:-1", rule.group(1))
-        self.assertEqual(self.dark["--ridge-op"], ".6")
-        # No stars on the pale field: they would be dark specks.
-        self.assertEqual(self.light["--star-op"], "0")
+    def test_there_is_no_scenery_and_the_plain_page_is_the_default(self) -> None:
+        for gone in ('class="sky"', 'class="stars"', 'class="ridge"', "--star-op", "--ridge-op"):
+            self.assertNotIn(gone, self.html)
+        self.assertIn('style="plain"', self.script)
 
     def test_the_engine_stops_when_nobody_is_looking(self) -> None:
         engine = self.html[self.html.index("const Flow=(()=>{"):]
@@ -177,7 +164,6 @@ class FlowBackgroundTests(unittest.TestCase):
                            "--card-shadow:var(--card-shadow-flat)"):
                 self.assertIn(needed, block)
         self.assertIn("#flow{display:none;}", contrast)
-        self.assertIn(".sky{display:none;}", contrast)
 
     def test_the_glass_choice_is_applied_before_first_paint(self) -> None:
         head = self.html[:self.html.index("<style>")]
@@ -195,20 +181,16 @@ class FlowBackgroundTests(unittest.TestCase):
         self.assertIn("background:var(--surface)", rule.group(1))
         self.assertNotIn("backdrop-filter", rule.group(1))
 
-    def test_a_card_is_the_glass_recipe_of_the_design(self) -> None:
-        self.assertEqual(self.dark["--card-a"], "rgba(110,132,226,.42)")
-        self.assertEqual(self.dark["--card-b"], "rgba(84,96,190,.30)")
-        self.assertEqual(self.dark["--card-grad"], "linear-gradient(135deg,var(--card-a),var(--card-b))")
-        self.assertEqual(self.dark["--card-edge"], "rgba(160,180,255,.42)")
-        self.assertEqual(self.dark["--card-shadow"], "inset 0 1px 0 rgba(255,255,255,.22),0 8px 24px rgba(4,7,28,.4)")
+    def test_a_card_is_a_flat_raised_grey_with_a_hairline(self) -> None:
+        self.assertEqual((self.dark["--card-grad"], self.dark["--card-shadow"]), ("none", "none"))
         for selector in (".card", ".glass"):
             rule = re.search(r"\n\s*" + re.escape(selector) + r"\{([^}]*)\}", self.style)
             self.assertIsNotNone(rule, selector)
-            for needed in ("background-image:var(--card-grad)", "border:1.5px solid var(--card-edge)",
-                           "box-shadow:var(--card-shadow)", "border-radius:var(--r)"):
+            for needed in ("background:var(--surface)", "border:1px solid var(--card-edge)",
+                           "border-radius:var(--r)"):
                 self.assertIn(needed, rule.group(1), selector)
-        # Card corners stay in the 18 to 22 px band.
-        self.assertEqual((self.dark["--r"], self.dark["--r-md"]), ("22px", "18px"))
+            self.assertNotIn("blur", rule.group(1), selector)
+        self.assertEqual((self.dark["--r"], self.dark["--r-md"], self.dark["--r-sm"]), ("18px", "14px", "11px"))
 
     def test_the_coach_view_does_not_fade_an_ancestor_of_its_glass(self) -> None:
         self.assertNotIn("main.view-in{animation", self.style)
@@ -230,7 +212,7 @@ class FlowBackgroundTests(unittest.TestCase):
         head = self.html[:self.html.index("<style>")]
         self.assertIn('localStorage.getItem("appTheme")==="light"', head)
         self.assertIn('document.documentElement.classList.add("light")', head)
-        self.assertIn('id="theme-meta" content="#0A1030"', head)
+        self.assertIn('id="theme-meta" content="#0C0C0D"', head)
         # Settings writes the same key the head script reads.
         self.assertIn('localStorage.setItem("appTheme",light?"light":"dark")', self.script)
         self.assertIn('document.documentElement.classList.toggle("light",light)', self.script)
@@ -252,7 +234,7 @@ class FlowBackgroundTests(unittest.TestCase):
 
     # -- one colour per sport, three session states ------------------------------
 
-    SPORTS = {"swim": "#7CB7FF", "bike": "#FFA14A", "run": "#63E2A9", "lift": "#C4A7FF"}
+    SPORTS = {"swim": "#6EA8FF", "bike": "#FF9447", "run": "#4CD08A", "lift": "#D0D0D6"}
 
     def test_each_sport_has_its_one_colour_in_both_themes(self) -> None:
         for sport, colour in self.SPORTS.items():
@@ -339,18 +321,30 @@ class FlowBackgroundTests(unittest.TestCase):
         self.assertNotIn("await calActivities", self.script)
 
     def test_rings_are_thick_round_capped_arcs_on_a_track_of_their_own_hue(self) -> None:
-        self.assertIn(".ring circle{fill:none;stroke:var(--ring,var(--ink));}", self.style)
-        self.assertIn(".ring .trk{stroke-opacity:.2;}", self.style)
-        self.assertRegex(self.style, r"\.ring \.arc\{stroke-linecap:round;")
-        self.assertIn("function ringSVG(o){", self.script)
-        for rule in (".r-sleep{--ring:var(--ring-sleep);}", ".r-ready{--ring:var(--ring-ready);}",
-                     ".r-strain{--ring:var(--ring-train);}"):
-            self.assertIn(rule, self.style)
+        draw = self.script[self.script.index("function paintRings("):]
+        draw = draw[:draw.index("\nfunction ", 10)]
+        self.assertIn('x.lineCap="round"', draw)
+        self.assertIn("x.strokeStyle=a; x.globalAlpha=.2;", draw)
+        # Reduced motion and a hidden tab get the finished rings, not a sweep.
+        self.assertIn("prefers-reduced-motion: reduce", draw)
+        self.assertIn("document.hidden", draw)
+        self.assertRegex(self.script, r'const RING_TONES=\{sleep:\[[^\]]+\],ready:\[[^\]]+\],train:\[')
+
+    def test_the_rings_lead_today_with_the_percentage_in_the_middle(self) -> None:
+        body = self.html[self.html.index('<main id="main"'):self.html.index('<main id="main-coach"')]
+        self.assertLess(body.index('id="sm-ring"'), body.index('id="workout"'))
+        self.assertLess(body.index('id="workout"'), body.index('id="week-card"'))
+        draw = self.script[self.script.index("function renderTriRings("):]
+        draw = draw[:draw.index("\nfunction ", 10)]
+        self.assertIn("%", draw)
+        self.assertIn("Today", draw)
+        # The athlete does not want the day's call written inside the ring.
+        self.assertNotIn("Train as planned", self.html)
 
     # -- type and chrome ---------------------------------------------------------
 
-    def test_type_is_the_rounded_system_face_and_nothing_is_downloaded(self) -> None:
-        self.assertEqual(self.dark["--font"], 'ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif')
+    def test_type_is_the_system_face_and_nothing_is_downloaded(self) -> None:
+        self.assertEqual(self.dark["--font"], '-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif')
         self.assertRegex(self.style, r"\n\s*body\{[^}]*font:15px/1\.5 var\(--font\)")
         for banned in ("@font-face", "fonts.googleapis", "fonts.gstatic", "@import"):
             self.assertNotIn(banned, self.html)

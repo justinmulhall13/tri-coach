@@ -10,10 +10,9 @@ conversational coach that can reprogram the plan, and a natural-language
 calendar assistant that schedules workouts around a real calendar with two-way
 Google sync. It runs as an installable PWA that is built to feel like an app on
 a phone rather than a web page: large titles that collapse into a glass bar, a
-floating tab capsule, pull to refresh. Behind everything a slow greyscale field
-moves like water, wind or cloud, following the sport of the day's session. The
-interface is monochrome on purpose (ink on paper, no accent colours, no emoji),
-and swim, bike and run are told apart by line texture instead of colour. It is deployed on Fly.io. Built solo,
+floating tab capsule, pull to refresh. The page is a neutral near-black, and the
+colour is saved for the three rings that open the app: blue for sleep, green for
+recovery, orange for training. It is deployed on Fly.io. Built solo,
 with Claude Code and
 OpenAI Codex doing most of the typing — see
 [Built with AI, deliberately](#built-with-ai-deliberately).
@@ -70,25 +69,23 @@ So the design goals came out of frustration, not features:
 ### Home
 ![Home tab](docs/screenshots/home.png)
 
-The top of Home is a race bib: the event, the days left, the goal, and the
-course drawn as one line from start to finish. The line is split into swim,
-bike and run in proportion to the goal splits (0:37, 2:36 and 1:39 for a 5:00
-finish), each in its own texture, so the picture changes the day the goal does.
-Today's session sits directly under it, because that is what the app is opened
-for.
+Home opens on three rings: sleep, recovery and training, with the day's
+percentage in the middle. Today's session sits next to them (under them on a
+phone), drawn as its own shape: wider is longer, taller is harder. One button
+sends it to the watch.
 
-Below that the readiness score reads out of Garmin: HRV against your own rolling
-baseline, resting HR and form (TSB), with a plain-English verdict rather than a
-number to interpret, and three rings for sleep, strain and how ready you are for
-the event. Every one of them opens a full breakdown. Then plain-language signals
-and the five most recent activities. Training load lives in Analytics, where
-there is enough room to explain it properly instead of compressing it into
-another Home card.
+Below that is the week as bars, done against still to come, then HRV, resting
+heart rate, sleep and form, each marked against the last 28 days, and the race:
+the days left and the goal split into swim, bike and run in proportion (0:37,
+2:36 and 1:39 for a 5:00 finish). Every one of them opens a full breakdown. Then
+the next seven days, the five most recent activities and plain-language signals.
+Training load lives in Stats, where there is enough room to explain it. The
+Home and workout screenshots use sample data.
 
 <p>
 <img src="docs/screenshots/phone-home.png" alt="Home on a phone" width="30%">
 <img src="docs/screenshots/phone-fitness.png" alt="Fitness age on a phone" width="30%">
-<img src="docs/screenshots/phone-home-dark.png" alt="Home in dark mode" width="30%">
+<img src="docs/screenshots/phone-home-light.png" alt="Home in the light theme" width="30%">
 </p>
 
 **Fitness age.** Garmin gives a fitness age from 20 and I am younger than that,
@@ -751,10 +748,10 @@ A few problems here were more interesting than they first look:
   report Reduce Transparency to a page. Tests compute text contrast from the
   tokens against the lightest and darkest point of the field in both themes.
 
-- **Sport identity without colour.** The palette is monochrome, so the three
-  sports are told apart by line: a wave for the swim, dashes for the bike, a
-  solid line for the run. The same three lines draw the course on the Home bib
-  from the goal splits and fill the weekly rows of the Training volume card.
+- **Colour means one thing.** On Home the only colours are the three rings and
+  what belongs to them, so a sport is told by its icon and a session is drawn in
+  the training colour: a deep shade for easy, full for steady, light for hard.
+  Calendar and Stats, which compare sports, give each one its own colour.
 
 - **An estimate is labelled as one, and kept out of the measured field.**
   Garmin gives no fitness age below 20. The athlete wanted a number anyway, so

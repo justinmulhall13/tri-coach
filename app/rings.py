@@ -16,7 +16,7 @@ import threading
 import time
 from typing import Any
 
-from . import config
+from . import baselines, config
 from . import event_readiness as _event_readiness, garmin_source
 
 
@@ -402,6 +402,8 @@ def get_rings() -> dict[str, Any]:
                       "signal": {"level": signal.get("level"), "reason": signal.get("reason"),
                                  "downregulate": bool(signal.get("downregulate"))},
                       "sentence": readiness_sentence(signal)},
+        # Today's markers against the last 28 days, for the bars on Today.
+        "ranges": _safe(baselines.recent_ranges),
         "strain": day_strain(c, today, decision_tl.get("chronic_load")),
         "training": _safe(lambda: training_week(load42, today_date)),
         # One readiness ring follows the persisted active event.

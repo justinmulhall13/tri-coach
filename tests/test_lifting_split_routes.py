@@ -102,7 +102,7 @@ class SplitUITests(unittest.TestCase):
         card = card[:card.index("}")]
         self.assertIn("min-width:0", card)
         self.assertIn(".splitday .sd-e{display:flex;gap:6px;align-items:flex-start;"
-                      "font-size:12.5px;min-width:0;}", self.html)
+                      "font-size:12px;min-width:0;}", self.html)
 
     def test_long_exercise_names_wrap_rather_than_truncate(self) -> None:
         rule = self.html[self.html.index(".splitday .sd-e span{"):]

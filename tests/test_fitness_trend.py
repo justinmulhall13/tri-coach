@@ -68,6 +68,14 @@ class WarmUpTests(unittest.TestCase):
         _, reader = self._pmc(90)
         self.assertEqual(reader.asked, [258])
 
+    def test_form_range_covers_the_28_days_before_today(self) -> None:
+        pmc, _ = self._pmc(90)
+        past = [p["tsb"] for p in pmc["series"][-29:-1]]
+        self.assertEqual(len(past), 28)
+        band = pmc["form_range"]
+        self.assertEqual((band["min"], band["max"], band["n"]),
+                         (round(min(past), 2), round(max(past), 2), 28))
+
     def test_a_short_history_is_reported_not_hidden(self) -> None:
         pmc, _ = self._pmc(180, history=200)
         self.assertFalse(pmc["history"]["complete"])

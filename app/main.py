@@ -1821,7 +1821,7 @@ def manifest() -> JSONResponse:
     # does not open on one colour and flip to another.
     return JSONResponse({
         "name": "Training", "short_name": "Training", "start_url": "/",
-        "display": "standalone", "background_color": "#0A1030", "theme_color": "#0A1030",
+        "display": "standalone", "background_color": "#0C0C0D", "theme_color": "#0C0C0D",
         "icons": [{"src": "/static/icon.png", "sizes": "512x512", "type": "image/png",
                    "purpose": "any maskable"}],
     }, media_type="application/manifest+json",

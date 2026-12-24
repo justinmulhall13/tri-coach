@@ -81,6 +81,32 @@ def get_baselines() -> dict[str, Any]:
     return out
 
 
+def spread(values: list[Any]) -> dict[str, Any] | None:
+    """Where recent readings sit: the full span and the middle half of it.
+
+    None below MIN_SAMPLES, so a bar is never drawn from a handful of days.
+    """
+    past = sorted(float(v) for v in values
+                  if isinstance(v, (int, float)) and not isinstance(v, bool))
+    if len(past) < MIN_SAMPLES:
+        return None
+    low, _mid, high = statistics.quantiles(past, n=4, method="inclusive")
+    return {"min": round(past[0], 2), "max": round(past[-1], 2),
+            "low": round(low, 2), "high": round(high, 2), "n": len(past)}
+
+
+def recent_ranges(days: int = 28) -> dict[str, Any]:
+    """The last `days` of HRV, resting heart rate and sleep, today left out."""
+    today = config.local_today().isoformat()
+    rows = [r for r in db.get_wellness(days) if r["date"] < today]
+    out: dict[str, Any] = {"days": days}
+    for name, (col, higher_better) in _MARKERS.items():
+        found = spread([r.get(col) for r in rows])
+        if found:
+            out[name] = {**found, "higher_better": higher_better}
+    return out
+
+
 def backfill(days: int = 30) -> dict[str, Any]:
     """One-shot historical seed: scan Garmin day-by-day for markers we don't yet
     have stored. Slow (many API calls) — meant to be triggered manually once.
