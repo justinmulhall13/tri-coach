@@ -1186,3 +1186,35 @@ fills gaps.
 - Tests: `tests/test_strava_source.py`. Tests that need Strava off rely on the
   env vars being unset; a machine with both set and a stored token would read
   Strava from any `get_recent_load` test.
+
+## Session 2026-12-24 — the graphite redesign of Today and the workout sheet
+
+The athlete said the app still had "a strong AI slop vibe", sent reels to work
+from, asked to keep the rings as the first thing on open, and approved a mockup
+with one change: no "Train as planned" inside the ring. This note replaces the
+design contracts of 2026-11-05, 2026-11-10 and the Summit restyle where they
+disagree.
+
+- **Look.** Neutral graphite (`--bg #0C0C0D`, cards `#17171A`), no indigo,
+  stars, ridgeline or gradient cards. The three rings are the one bright thing.
+  Blue is sleep, green recovery, orange training, and nothing else on Today is
+  coloured: inside `#main` the sport colours resolve to grey and a sport is told
+  by its icon. Other tabs keep one colour per sport. System sans, weights 400 to
+  600, sentence case. Only floating bars are glass. One filled button per view.
+- **Order of Today.** Rings (centre: the percentage and "Today"), sleep /
+  recovery / training figures, today's session as a card with its shape and Send
+  to watch, the other sessions as rows, this week, recovery bars, race, next 7
+  days, recent activities, worth knowing, fitness age. No greeting.
+- **`paintRings`** draws the rings on a canvas and animates from the last value
+  shown. Fuel's dial uses it too. `ringSVG`, `setSport` and `WO_TX` are gone.
+- **`woProfile`** draws the session for both the card and the sheet. Height is
+  effort on a fixed scale and the drawing is only as tall as the hardest step.
+  Easy, steady and hard are `--tr-lo`, `--tr-mid`, `--tr-hi`.
+- A brick's card and sheet show the whole session's time; its run row says it is
+  straight off the bike.
+- **Range bars.** `baselines.recent_ranges()` (in `/api/rings` as `ranges`) and
+  `form_range` (in the PMC payload) give min, max and the middle half of the 28
+  days before today. Under 7 samples there is no bar.
+- `addWater` counts on screen at once and rolls back if the save fails.
+- The moving background still exists but Plain is the default (`bgStyle`).
+- Lifts now show under their day in Next 7 days on a phone (they were hidden).

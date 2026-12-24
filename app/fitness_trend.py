@@ -17,7 +17,7 @@ import datetime
 import math
 from typing import Any
 
-from . import config, garmin_source
+from . import baselines, config, garmin_source
 
 CTL_TC = 42   # days
 ATL_TC = 7
@@ -116,6 +116,8 @@ def get_pmc(days: int = 90) -> dict[str, Any]:
     race = config.race_phase()
     return {
         "days": days,
+        # Form over the 28 days before today, for the range bar on Today.
+        "form_range": baselines.spread([p["tsb"] for p in series[-29:-1]]),
         "series": series,
         "current": {"ctl": cur["ctl"], "atl": cur["atl"], "tsb": cur["tsb"], "ramp_7d": ramp},
         "interpretation": _interpret(cur["tsb"], race.get("days_remaining")),
